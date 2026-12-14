@@ -1,0 +1,192 @@
+package com.wildliferescue.model;
+
+import com.wildliferescue.exception.InvalidTeamException;
+import com.wildliferescue.exception.MissingEquipmentException;
+import com.wildliferescue.exception.TeamUnavailableException;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
+
+public class RescueTeam implements CsvSerializable {
+
+    // Skills a team can be registered with
+    public static final List<String> SKILL_OPTIONS = List.of(
+            "Bird Handling", "Reptile Handling", "Venomous Reptile Handling", "Mammal Handling",
+            "Large Mammal Handling", "Rooftop Rescue", "Water Rescue", "Veterinary First Aid");
+
+    public static final int MAX_CAPACITY = 5;
+
+    private final String teamId;
+    private final List<AnimalCategory> animalCategories;
+    private final List<String> skills;
+    private final List<TeamMember> members = new ArrayList<>();
+    private final List<Equipment> equipment = new ArrayList<>();
+    private final List<RescueIncident> activeIncidents = new ArrayList<>();
+    private TeamStatus status;
+    private final int maxSimultaneousIncidents;
+
+    public RescueTeam(String teamId, List<AnimalCategory> animalCategories, List<String> skills,
+                      int maxSimultaneousIncidents) throws InvalidTeamException {
+        if (teamId == null || !teamId.trim().matches("[A-Za-z0-9-]+")) {
+            throw new InvalidTeamException("Invalid team ID '" + teamId + "'.");
+        }
+        if (animalCategories == null || animalCategories.isEmpty()) {
+            throw new InvalidTeamException("Team " + teamId + " must handle at least one animal category.");
+        }
+        if (skills == null || skills.isEmpty()) {
+            throw new InvalidTeamException("Team " + teamId + " must have at least one rescue skill.");
+        }
+        if (maxSimultaneousIncidents < 1 || maxSimultaneousIncidents > MAX_CAPACITY) {
+            throw new InvalidTeamException("Maximum incidents for team " + teamId
+                    + " must be between 1 and " + MAX_CAPACITY + ".");
+        }
+        this.teamId = teamId.trim();
+        this.animalCategories = new ArrayList<>(animalCategories);
+        this.skills = new ArrayList<>(skills);
+        this.maxSimultaneousIncidents = maxSimultaneousIncidents;
+        this.status = TeamStatus.AVAILABLE;
+    }
+
+    public void addMember(TeamMember member) {
+        members.add(member);
+    }
+
+    public void addEquipment(Equipment item) {
+        if (!equipment.contains(item)) {
+            equipment.add(item);
+        }
+    }
+
+    public boolean canHandle(AnimalCategory category) {
+        return animalCategories.contains(category);
+    }
+
+    public boolean hasSkill(String skill) {
+        return skills.stream().anyMatch(s -> s.equalsIgnoreCase(skill));
+    }
+
+    public boolean hasEquipment(List<Equipment> required) {
+        return getMissingEquipment(required).isEmpty();
+    }
+
+    public List<Equipment> getMissingEquipment(List<Equipment> required) {
+        return required.stream().filter(item -> !equipment.contains(item)).collect(Collectors.toList());
+    }
+
+    public synchronized boolean isAvailable() {
+        return status != TeamStatus.UNAVAILABLE && activeIncidents.size() < maxSimultaneousIncidents;
+    }
+
+    public synchronized int getCurrentWorkload() {
+        return activeIncidents.size();
+    }
+
+    // The team checks its own rules before taking an incident
+    public synchronized void assignIncident(RescueIncident incident)
+            throws TeamUnavailableException, InvalidTeamException, MissingEquipmentException {
+        if (status == TeamStatus.UNAVAILABLE) {
+            throw new TeamUnavailableException("Team " + teamId + " is unavailable.");
+        }
+        if (activeIncidents.size() >= maxSimultaneousIncidents) {
+            throw new TeamUnavailableException("Team " + teamId + " is already handling "
+                    + maxSimultaneousIncidents + " incident(s).");
+        }
+        Animal animal = incident.getAnimal();
+        if (!canHandle(animal.getCategory())) {
+            throw new InvalidTeamException("Team " + teamId + " does not handle "
+                    + animal.getCategory().getLabel().toLowerCase() + "s.");
+        }
+        if (!hasSkill(animal.getRequiredSkill())) {
+            throw new InvalidTeamException("Team " + teamId + " lacks the skill: " + animal.getRequiredSkill() + ".");
+        }
+        List<Equipment> missing = getMissingEquipment(incident.getRequiredEquipment());
+        if (!missing.isEmpty()) {
+            throw new MissingEquipmentException("Team " + teamId + " is missing equipment: " + missing + ".");
+        }
+        activeIncidents.add(incident);
+        incident.setAssignedTeam(this);
+        status = TeamStatus.ASSIGNED;
+    }
+
+    // Relinks an incident that was already assigned before the last shutdown
+    public synchronized void restoreIncident(RescueIncident incident) {
+        if (!activeIncidents.contains(incident)) {
+            activeIncidents.add(incident);
+            incident.linkTeam(this);
+        }
+        refreshStatus();
+    }
+
+    public synchronized void completeIncident(RescueIncident incident) {
+        activeIncidents.remove(incident);
+        refreshStatus();
+    }
+
+    public synchronized void refreshStatus() {
+        if (status == TeamStatus.UNAVAILABLE) {
+            return;
+        }
+        status = activeIncidents.isEmpty() ? TeamStatus.AVAILABLE : TeamStatus.ASSIGNED;
+    }
+
+    public synchronized void setAvailability(boolean available) throws InvalidTeamException {
+        if (!available && !activeIncidents.isEmpty()) {
+            throw new InvalidTeamException("Team " + teamId + " still has "
+                    + activeIncidents.size() + " active incident(s).");
+        }
+        status = available ? TeamStatus.AVAILABLE : TeamStatus.UNAVAILABLE;
+        refreshStatus();
+    }
+
+    // Used only when loading saved records
+    public synchronized void restoreStatus(TeamStatus savedStatus) {
+        this.status = savedStatus;
+    }
+
+    @Override
+    public synchronized String toCsv() {
+        String categories = animalCategories.stream().map(Enum::name).collect(Collectors.joining(";"));
+        String equipmentText = equipment.stream()
+                .map(e -> e.getEquipmentId() + ":" + e.getName())
+                .collect(Collectors.joining(";"));
+        String memberText = members.stream()
+                .map(m -> m.getMemberId() + ":" + m.getName() + ":" + m.getPhone())
+                .collect(Collectors.joining(";"));
+        return String.join(DELIMITER, teamId, categories, String.join(";", skills), equipmentText,
+                memberText, status.name(), String.valueOf(maxSimultaneousIncidents));
+    }
+
+    public String getTeamId() {
+        return teamId;
+    }
+
+    public List<AnimalCategory> getAnimalCategories() {
+        return Collections.unmodifiableList(animalCategories);
+    }
+
+    public List<String> getSkills() {
+        return Collections.unmodifiableList(skills);
+    }
+
+    public List<TeamMember> getMembers() {
+        return Collections.unmodifiableList(members);
+    }
+
+    public List<Equipment> getEquipment() {
+        return Collections.unmodifiableList(equipment);
+    }
+
+    public synchronized List<RescueIncident> getActiveIncidents() {
+        return new ArrayList<>(activeIncidents);
+    }
+
+    public synchronized TeamStatus getStatus() {
+        return status;
+    }
+
+    public int getMaxSimultaneousIncidents() {
+        return maxSimultaneousIncidents;
+    }
+}
