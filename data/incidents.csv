@@ -1,0 +1,7 @@
+incidentId,animalType,species,animalTrait,condition,location,environmentalRisk,numberOfAnimals,immediateDanger,specialRequirements,reporterName,reporterPhone,reporterEmail,priorityScore,priorityLevel,status,assignedTeamId,reportedAt
+INC-0001,BIRD,Pigeon,no,INJURED,Galle Road Kollupitiya,4,1,yes,Animal Carrier,Hashini Perera,0771112223,hashini.p@gmail.com,86,CRITICAL,RESCUED,T001,2026-12-01T09:15
+INC-0002,MAMMAL,Dog,no,TRAPPED,Storm drain near Borella junction,3,2,yes,Protective Gloves;Catch Net,Dinesh Rajapaksha,0714455667,,76,CRITICAL,IN_PROGRESS,T003,2026-12-03T14:40
+INC-0003,REPTILE,Python,no,DISPLACED,Garden on Duplication Road,2,1,no,Snake Hook,Anushka Mendis,0763344552,anushka.m@yahoo.com,23,LOW,PENDING_ASSIGNMENT,,2026-12-05T08:05
+INC-0004,BIRD,Owl chicks,no,ABANDONED,Rooftop at Wellawatte flats,5,3,no,Climbing Equipment;Animal Carrier,Fathima Rizvi,0756677889,,54,MEDIUM,PENDING_ASSIGNMENT,,2026-12-06T17:30
+INC-0005,MAMMAL,Cat,no,ABANDONED,Dehiwala market,2,4,no,,Lahiru Senanayake,0789012345,lahiru.s@gmail.com,41,MEDIUM,CLOSED,T003,2026-11-28T11:20
+INC-0006,REPTILE,Cobra,yes,TRAPPED,Kitchen of a house in Nugegoda,3,1,yes,Snake Hook;Protective Gloves,Pradeep Wijesinghe,0705566443,,75,CRITICAL,PENDING_ASSIGNMENT,,2026-12-08T19:45
