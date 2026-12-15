@@ -3,6 +3,7 @@ package com.wildliferescue.ui;
 import com.wildliferescue.exception.DataFileException;
 import com.wildliferescue.exception.InvalidAnimalTypeException;
 import com.wildliferescue.exception.RescueException;
+import com.wildliferescue.filehandling.ActivityLogger;
 import com.wildliferescue.filehandling.IncidentFileManager;
 import com.wildliferescue.filehandling.TeamFileManager;
 import com.wildliferescue.model.AnimalCategory;
@@ -14,6 +15,7 @@ import com.wildliferescue.model.RescueCoordinator;
 import com.wildliferescue.model.RescueIncident;
 import com.wildliferescue.model.RescueTeam;
 import com.wildliferescue.model.TeamMember;
+import com.wildliferescue.model.Zone;
 import com.wildliferescue.service.IncidentManager;
 import com.wildliferescue.service.PriorityCalculator;
 import com.wildliferescue.service.TeamManager;
@@ -73,6 +75,7 @@ public class ConsoleMenu {
             printProblems("incidents.csv", incidentProblems);
         } catch (DataFileException e) {
             System.out.println("Error: " + e.getMessage() + " Starting with empty data.");
+            ActivityLogger.warning(e.getMessage());
         }
     }
 
@@ -94,6 +97,7 @@ public class ConsoleMenu {
         }
         teamManager.getAllTeams().forEach(coordinator::registerTeam);
         System.out.println("Welcome, " + coordinator.getName() + ".");
+        ActivityLogger.info("Coordinator " + coordinator.getStaffId() + " signed in");
     }
 
     private void runMenu() {
@@ -146,6 +150,7 @@ public class ConsoleMenu {
         boolean trait = input.readYesNo(traitQuestion(type));
         AnimalCondition condition = input.readChoice("Condition:", List.of(AnimalCondition.values()));
         String location = input.readText("Approximate location: ");
+        Zone zone = input.readChoice("Zone of the city:", List.of(Zone.values()));
         int risk = input.readInt("Environmental risk 1-5 (1 = quiet garden, 5 = busy road / rooftop / water): ", 1, 5);
         int count = input.readInt("Number of animals involved: ", 1, 100);
         boolean danger = input.readYesNo("Is the animal in immediate danger?");
@@ -159,16 +164,18 @@ public class ConsoleMenu {
         try {
             Reporter reporter = new Reporter(name, phone, email);
             RescueIncident incident = new RescueIncident(incidentManager.generateIncidentId(), type, species, trait,
-                    condition, location, risk, count, danger, String.join(";", equipment), reporter);
+                    condition, location, zone, risk, count, danger, String.join(";", equipment), reporter);
             String id = incidentManager.reportIncident(incident);
             System.out.printf("%nIncident %s recorded. Priority: %s (score %d)%n",
                     id, incident.getPriorityLevel(), incident.getPriorityScore());
             List<RescueTeam> suitable = teamManager.findSuitableTeams(incident);
             System.out.println(suitable.isEmpty()
                     ? "No suitable team is free right now. The incident is pending assignment."
-                    : suitable.size() + " suitable team(s) available. Use option 4 to assign one.");
+                    : suitable.size() + " suitable team(s) available. Best match: " + suitable.get(0).getTeamId()
+                    + ". Use option 4 to assign a team.");
         } catch (RescueException e) {
             System.out.println("Incident not saved: " + e.getMessage());
+            ActivityLogger.warning("Incident not saved - " + e.getMessage());
         }
     }
 
@@ -221,15 +228,16 @@ public class ConsoleMenu {
             return;
         }
         System.out.println(LINE);
-        System.out.printf("%-9s %-24s %-10s %-26s %-9s %-5s %-19s %s%n",
-                "ID", "Animal", "Condition", "Location", "Priority", "Score", "Status", "Team");
+        System.out.printf("%-9s %-22s %-10s %-20s %-8s %-9s %-5s %-19s %s%n",
+                "ID", "Animal", "Condition", "Location", "Zone", "Priority", "Score", "Status", "Team");
         System.out.println(LINE);
         for (RescueIncident i : incidents) {
-            System.out.printf("%-9s %-24s %-10s %-26s %-9s %-5d %-19s %s%n",
+            System.out.printf("%-9s %-22s %-10s %-20s %-8s %-9s %-5d %-19s %s%n",
                     i.getIncidentId(),
-                    shorten(i.getAnimal().getSpecies() + " (" + i.getAnimal().getCategory() + ")", 24),
+                    shorten(i.getAnimal().getSpecies() + " (" + i.getAnimal().getCategory() + ")", 22),
                     i.getAnimal().getCondition(),
-                    shorten(i.getLocation(), 26),
+                    shorten(i.getLocation(), 20),
+                    i.getZone(),
                     i.getPriorityLevel(),
                     i.getPriorityScore(),
                     i.getStatus(),
@@ -242,7 +250,8 @@ public class ConsoleMenu {
         System.out.println("Incident ID       : " + i.getIncidentId());
         System.out.println("Animal            : " + i.getAnimal());
         System.out.println("Condition         : " + i.getAnimal().getCondition());
-        System.out.println("Location          : " + i.getLocation() + " (risk " + i.getEnvironmentalRisk() + "/5)");
+        System.out.println("Location          : " + i.getLocation() + ", " + i.getZone() + " zone (risk "
+                + i.getEnvironmentalRisk() + "/5)");
         System.out.println("Number of animals : " + i.getNumberOfAnimals());
         System.out.println("Immediate danger  : " + (i.isImmediateDanger() ? "Yes" : "No"));
         System.out.println("Requirements      : " + (i.getSpecialRequirements().isEmpty()
@@ -272,10 +281,13 @@ public class ConsoleMenu {
             if (suitable.isEmpty()) {
                 System.out.println("No suitable team is available. " + incident.getIncidentId()
                         + " stays in Pending Assignment.");
+                ActivityLogger.info("No suitable team for " + incident.getIncidentId() + ", left pending");
                 return;
             }
-            System.out.println("\nSuitable teams (least busy first):");
+            System.out.println("\nSuitable teams for the " + incident.getZone()
+                    + " zone (same zone first, then least busy):");
             printTeamTable(suitable);
+            System.out.println("Recommended: " + suitable.get(0).getTeamId());
             String teamId = input.readLine("Team ID to assign (Enter to cancel): ");
             if (teamId.isEmpty()) {
                 return;
@@ -286,6 +298,7 @@ public class ConsoleMenu {
             System.out.println("Team " + team.getTeamId() + " assigned to " + incident.getIncidentId() + ".");
         } catch (RescueException e) {
             System.out.println("Assignment failed: " + e.getMessage());
+            ActivityLogger.warning("Assignment failed - " + e.getMessage());
         }
     }
 
@@ -305,6 +318,7 @@ public class ConsoleMenu {
             System.out.println(incident.getIncidentId() + " is now " + newStatus + ".");
         } catch (RescueException e) {
             System.out.println("Update failed: " + e.getMessage());
+            ActivityLogger.warning("Status update failed - " + e.getMessage());
         }
     }
 
@@ -312,6 +326,7 @@ public class ConsoleMenu {
         System.out.println("REGISTER RESCUE TEAM");
         String teamId = teamManager.generateTeamId();
         System.out.println("New team ID: " + teamId);
+        Zone zone = input.readChoice("Base zone:", List.of(Zone.values()));
         List<AnimalCategory> categories = input.readMultipleChoice("Animal categories handled:",
                 List.of(AnimalCategory.values()), false);
         List<String> skills = input.readMultipleChoice("Rescue skills:", RescueTeam.SKILL_OPTIONS, false);
@@ -321,7 +336,7 @@ public class ConsoleMenu {
         int memberCount = input.readInt("Number of team members (1-10): ", 1, 10);
 
         try {
-            RescueTeam team = new RescueTeam(teamId, categories, skills, max);
+            RescueTeam team = new RescueTeam(teamId, zone, categories, skills, max);
             for (int i = 1; i <= memberCount; i++) {
                 System.out.println("Member " + i);
                 String name = input.readText("  Name: ");
@@ -335,8 +350,10 @@ public class ConsoleMenu {
             coordinator.registerTeam(team);
             teamManager.saveTeams();
             System.out.println("Team " + teamId + " registered.");
+            ActivityLogger.info("Team " + teamId + " registered in the " + zone + " zone");
         } catch (RescueException e) {
             System.out.println("Team not registered: " + e.getMessage());
+            ActivityLogger.warning("Team not registered - " + e.getMessage());
         }
     }
 
@@ -349,7 +366,8 @@ public class ConsoleMenu {
         }
         printTeamTable(teams);
         for (RescueTeam team : teams) {
-            System.out.println("\n" + team.getTeamId() + " - " + team.getStatus());
+            System.out.println("\n" + team.getTeamId() + " - " + team.getStatus() + " - based in "
+                    + team.getBaseZone() + " zone");
             System.out.println("  Members   : " + team.getMembers().stream().map(TeamMember::toString)
                     .collect(Collectors.joining(", ")));
             System.out.println("  Skills    : " + String.join(", ", team.getSkills()));
@@ -363,16 +381,18 @@ public class ConsoleMenu {
 
     private void printTeamTable(List<RescueTeam> teams) {
         System.out.println(LINE);
-        System.out.printf("%-6s %-12s %-9s %-24s %-8s %s%n", "Team", "Status", "Workload", "Animals", "Members", "Equipment");
+        System.out.printf("%-6s %-8s %-12s %-9s %-20s %-8s %s%n",
+                "Team", "Zone", "Status", "Workload", "Animals", "Members", "Equipment");
         System.out.println(LINE);
         for (RescueTeam t : teams) {
-            System.out.printf("%-6s %-12s %-9s %-24s %-8d %s%n",
+            System.out.printf("%-6s %-8s %-12s %-9s %-20s %-8d %s%n",
                     t.getTeamId(),
+                    t.getBaseZone(),
                     t.getStatus(),
                     t.getCurrentWorkload() + "/" + t.getMaxSimultaneousIncidents(),
                     t.getAnimalCategories().stream().map(AnimalCategory::toString).collect(Collectors.joining(", ")),
                     t.getMembers().size(),
-                    shorten(t.getEquipment().stream().map(Equipment::getName).collect(Collectors.joining(", ")), 40));
+                    shorten(t.getEquipment().stream().map(Equipment::getName).collect(Collectors.joining(", ")), 36));
         }
     }
 
@@ -389,6 +409,7 @@ public class ConsoleMenu {
                     + teamManager.findById(teamId).getStatus() + ".");
         } catch (RescueException e) {
             System.out.println("Update failed: " + e.getMessage());
+            ActivityLogger.warning("Availability change failed - " + e.getMessage());
         }
     }
 
@@ -407,6 +428,7 @@ public class ConsoleMenu {
             log.forEach(System.out::println);
         } catch (DataFileException e) {
             System.out.println("Error: " + e.getMessage());
+            ActivityLogger.warning(e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             System.out.println("Processing was interrupted.");
@@ -460,6 +482,7 @@ public class ConsoleMenu {
             System.out.println("Report saved to " + incidentManager.saveReport(report));
         } catch (DataFileException e) {
             System.out.println("Report could not be saved: " + e.getMessage());
+            ActivityLogger.warning(e.getMessage());
         }
     }
 
