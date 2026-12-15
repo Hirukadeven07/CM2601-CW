@@ -1,5 +1,6 @@
 package com.wildliferescue.filehandling;
 
+import com.wildliferescue.exception.DataFileException;
 import com.wildliferescue.exception.InvalidCsvDataException;
 import com.wildliferescue.exception.MissingLocationException;
 import com.wildliferescue.exception.RescueException;
@@ -13,8 +14,10 @@ import com.wildliferescue.model.Zone;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 
-public class IncidentFileManager extends FileManager<RescueIncident> {
+public class IncidentFileManager extends FileManager {
 
     private static final String HEADER = "incidentId,animalType,species,animalTrait,condition,location,zone,"
             + "environmentalRisk,numberOfAnimals,immediateDanger,specialRequirements,reporterName,"
@@ -24,7 +27,29 @@ public class IncidentFileManager extends FileManager<RescueIncident> {
         super(filePath, HEADER);
     }
 
-    @Override
+    public List<RescueIncident> loadAll() throws DataFileException {
+        clearLoadErrors();
+        List<RescueIncident> incidents = new ArrayList<>();
+        int rowNumber = 0;
+        for (String line : readDataLines(filePath)) {
+            rowNumber++;
+            try {
+                incidents.add(parseLine(line));
+            } catch (RescueException e) {
+                addLoadError(rowNumber, e.getMessage());
+            }
+        }
+        return incidents;
+    }
+
+    public void saveAll(List<RescueIncident> incidents) throws DataFileException {
+        List<String> rows = new ArrayList<>();
+        for (RescueIncident incident : incidents) {
+            rows.add(incident.toCsv());
+        }
+        writeRows(rows);
+    }
+
     protected RescueIncident parseLine(String line) throws RescueException {
         String[] p = splitRow(line, 19);
         LocalDateTime reportedAt;

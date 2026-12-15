@@ -1,5 +1,6 @@
 package com.wildliferescue.filehandling;
 
+import com.wildliferescue.exception.DataFileException;
 import com.wildliferescue.exception.InvalidTeamException;
 import com.wildliferescue.exception.RescueException;
 import com.wildliferescue.model.AnimalCategory;
@@ -12,7 +13,7 @@ import com.wildliferescue.model.Zone;
 import java.util.ArrayList;
 import java.util.List;
 
-public class TeamFileManager extends FileManager<RescueTeam> {
+public class TeamFileManager extends FileManager {
 
     private static final String HEADER =
             "teamId,baseZone,animalCategories,skills,equipment,members,status,maxSimultaneousIncidents";
@@ -21,8 +22,30 @@ public class TeamFileManager extends FileManager<RescueTeam> {
         super(filePath, HEADER);
     }
 
+    public List<RescueTeam> loadAll() throws DataFileException {
+        clearLoadErrors();
+        List<RescueTeam> teams = new ArrayList<>();
+        int rowNumber = 0;
+        for (String line : readDataLines(filePath)) {
+            rowNumber++;
+            try {
+                teams.add(parseLine(line));
+            } catch (RescueException e) {
+                addLoadError(rowNumber, e.getMessage());
+            }
+        }
+        return teams;
+    }
+
+    public void saveAll(List<RescueTeam> teams) throws DataFileException {
+        List<String> rows = new ArrayList<>();
+        for (RescueTeam team : teams) {
+            rows.add(team.toCsv());
+        }
+        writeRows(rows);
+    }
+
     // Lists inside a column are separated by ';' and parts of an item by ':'
-    @Override
     protected RescueTeam parseLine(String line) throws RescueException {
         String[] p = splitRow(line, 8);
 

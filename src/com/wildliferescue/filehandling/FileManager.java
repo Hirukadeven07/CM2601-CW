@@ -2,7 +2,6 @@ package com.wildliferescue.filehandling;
 
 import com.wildliferescue.exception.DataFileException;
 import com.wildliferescue.exception.InvalidCsvDataException;
-import com.wildliferescue.exception.RescueException;
 import com.wildliferescue.model.CsvSerializable;
 
 import java.io.BufferedReader;
@@ -14,8 +13,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-// Template method: shared CSV logic, subclasses only decide how to turn a row into an object
-public abstract class FileManager<T extends CsvSerializable> {
+// Shared CSV logic used by the incident and team file managers
+public abstract class FileManager {
 
     private static final String REPORT_FOLDER = "reports";
 
@@ -26,22 +25,6 @@ public abstract class FileManager<T extends CsvSerializable> {
     public FileManager(String filePath, String header) {
         this.filePath = filePath;
         this.header = header;
-    }
-
-    // Bad rows are skipped and recorded so one typo does not stop the whole load
-    public final List<T> loadAll() throws DataFileException {
-        loadErrors.clear();
-        List<T> items = new ArrayList<>();
-        int lineNumber = 0;
-        for (String line : readDataLines(filePath)) {
-            lineNumber++;
-            try {
-                items.add(parseLine(line));
-            } catch (RescueException e) {
-                loadErrors.add("Row " + lineNumber + ": " + e.getMessage());
-            }
-        }
-        return items;
     }
 
     // Returns every non-empty line after the header
@@ -64,13 +47,13 @@ public abstract class FileManager<T extends CsvSerializable> {
     }
 
     // Only one thread at a time can rewrite the file
-    public synchronized void saveAll(List<T> items) throws DataFileException {
+    protected synchronized void writeRows(List<String> rows) throws DataFileException {
         makeParentFolder(new File(filePath));
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(filePath))) {
             writer.write(header);
             writer.newLine();
-            for (T item : items) {
-                writer.write(item.toCsv());
+            for (String row : rows) {
+                writer.write(row);
                 writer.newLine();
             }
         } catch (IOException e) {
@@ -96,7 +79,14 @@ public abstract class FileManager<T extends CsvSerializable> {
         return new ArrayList<>(loadErrors);
     }
 
-    protected abstract T parseLine(String line) throws RescueException;
+    // Bad rows are skipped and recorded so one typo does not stop the whole load
+    protected void clearLoadErrors() {
+        loadErrors.clear();
+    }
+
+    protected void addLoadError(int rowNumber, String message) {
+        loadErrors.add("Row " + rowNumber + ": " + message);
+    }
 
     protected String[] splitRow(String line, int expectedColumns) throws InvalidCsvDataException {
         String[] parts = line.split(CsvSerializable.DELIMITER, -1);
