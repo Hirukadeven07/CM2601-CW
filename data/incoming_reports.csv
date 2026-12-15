@@ -1,7 +1,7 @@
-animalType,species,animalTrait,condition,location,environmentalRisk,numberOfAnimals,immediateDanger,specialRequirements,reporterName,reporterPhone,reporterEmail
-BIRD,Crow,no,INJURED,Pettah bus stand,4,1,yes,Animal Carrier,Malith Gunawardena,0773456789,malith.g@yahoo.com
-MAMMAL,Monkey,no,TRAPPED,Electric pole at Maharagama,5,1,yes,Climbing Equipment;Protective Gloves,Nadeesha Silva,0712223344,
-REPTILE,Monitor lizard,no,DISPLACED,Office car park in Rajagiriya,2,1,no,Catch Net,Kamal Jayawardena,0754433221,kamal.j@gmail.com
-FISH,Goldfish,no,ABANDONED,Viharamahadevi Park,1,5,no,,Ravi Kumar,0767788990,
-MAMMAL,Deer,yes,INJURED,,3,1,yes,Tranquilliser Kit,Shalini Perera,0789900112,
-BIRD,Kingfisher,yes,DISPLACED,Beira Lake,3,2,no,Rescue Boat,Chamath Fonseka,0701231231,chamath.f@gmail.com
+animalType,species,animalTrait,condition,location,zone,environmentalRisk,numberOfAnimals,immediateDanger,specialRequirements,reporterName,reporterPhone,reporterEmail
+BIRD,Crow,no,INJURED,Pettah bus stand,CENTRAL,4,1,yes,Animal Carrier,Malith Gunawardena,0773456789,malith.g@yahoo.com
+MAMMAL,Monkey,no,TRAPPED,Electric pole at Maharagama,EAST,5,1,yes,Climbing Equipment;Protective Gloves,Nadeesha Silva,0712223344,
+REPTILE,Monitor lizard,no,DISPLACED,Office car park in Rajagiriya,EAST,2,1,no,Catch Net,Kamal Jayawardena,0754433221,kamal.j@gmail.com
+FISH,Goldfish,no,ABANDONED,Viharamahadevi Park,CENTRAL,1,5,no,,Ravi Kumar,0767788990,
+MAMMAL,Deer,yes,INJURED,,CENTRAL,3,1,yes,Tranquilliser Kit,Shalini Perera,0789900112,
+BIRD,Kingfisher,yes,DISPLACED,Beira Lake,CENTRAL,3,2,no,Rescue Boat,Chamath Fonseka,0701231231,chamath.f@gmail.com

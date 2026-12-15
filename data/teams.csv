@@ -1,6 +1,6 @@
-teamId,animalCategories,skills,equipment,members,status,maxSimultaneousIncidents
-T001,BIRD,Bird Handling;Rooftop Rescue;Veterinary First Aid,EQ-T001-1:Climbing Equipment;EQ-T001-2:Ladder;EQ-T001-3:Catch Net;EQ-T001-4:Animal Carrier,M-T001-1:Nimal Perera:0771234567;M-T001-2:Kasuni Silva:0712345678,AVAILABLE,2
-T002,REPTILE,Reptile Handling;Venomous Reptile Handling;Veterinary First Aid,EQ-T002-1:Snake Hook;EQ-T002-2:Protective Gloves;EQ-T002-3:Animal Carrier,M-T002-1:Ruwan Fernando:0759876543;M-T002-2:Dilini Jayasinghe:0761122334,AVAILABLE,2
-T003,MAMMAL,Mammal Handling;Large Mammal Handling;Veterinary First Aid,EQ-T003-1:Tranquilliser Kit;EQ-T003-2:Catch Net;EQ-T003-3:Animal Carrier;EQ-T003-4:Protective Gloves,M-T003-1:Saman Kumara:0701239876;M-T003-2:Ishara Wickramasinghe:0784561230;M-T003-3:Tharindu Bandara:0723344556,ASSIGNED,3
-T004,BIRD;MAMMAL,Bird Handling;Mammal Handling;Water Rescue,EQ-T004-1:Rescue Boat;EQ-T004-2:Catch Net;EQ-T004-3:Animal Carrier,M-T004-1:Amaya Rathnayake:0745566778,AVAILABLE,1
-T005,REPTILE;MAMMAL,Reptile Handling;Mammal Handling;Rooftop Rescue,EQ-T005-1:Ladder;EQ-T005-2:Climbing Equipment;EQ-T005-3:Protective Gloves,M-T005-1:Kavindu Herath:0779988776;M-T005-2:Sachini Dissanayake:0718877665,UNAVAILABLE,2
+teamId,baseZone,animalCategories,skills,equipment,members,status,maxSimultaneousIncidents
+T001,CENTRAL,BIRD,Bird Handling;Rooftop Rescue;Veterinary First Aid,EQ-T001-1:Climbing Equipment;EQ-T001-2:Ladder;EQ-T001-3:Catch Net;EQ-T001-4:Animal Carrier,M-T001-1:Nimal Perera:0771234567;M-T001-2:Kasuni Silva:0712345678,AVAILABLE,2
+T002,EAST,REPTILE,Reptile Handling;Venomous Reptile Handling;Veterinary First Aid,EQ-T002-1:Snake Hook;EQ-T002-2:Protective Gloves;EQ-T002-3:Animal Carrier,M-T002-1:Ruwan Fernando:0759876543;M-T002-2:Dilini Jayasinghe:0761122334,AVAILABLE,2
+T003,SOUTH,MAMMAL,Mammal Handling;Large Mammal Handling;Veterinary First Aid,EQ-T003-1:Tranquilliser Kit;EQ-T003-2:Catch Net;EQ-T003-3:Animal Carrier;EQ-T003-4:Protective Gloves,M-T003-1:Saman Kumara:0701239876;M-T003-2:Ishara Wickramasinghe:0784561230;M-T003-3:Tharindu Bandara:0723344556,ASSIGNED,3
+T004,CENTRAL,BIRD;MAMMAL,Bird Handling;Mammal Handling;Water Rescue,EQ-T004-1:Rescue Boat;EQ-T004-2:Catch Net;EQ-T004-3:Animal Carrier,M-T004-1:Amaya Rathnayake:0745566778,AVAILABLE,1
+T005,NORTH,REPTILE;MAMMAL,Reptile Handling;Mammal Handling;Rooftop Rescue,EQ-T005-1:Ladder;EQ-T005-2:Climbing Equipment;EQ-T005-3:Protective Gloves,M-T005-1:Kavindu Herath:0779988776;M-T005-2:Sachini Dissanayake:0718877665,UNAVAILABLE,2
