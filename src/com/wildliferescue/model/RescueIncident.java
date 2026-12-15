@@ -17,6 +17,7 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
     private final String incidentId;
     private final Animal animal;
     private final String location;
+    private final Zone zone;
     private final int environmentalRisk;
     private final int numberOfAnimals;
     private final boolean immediateDanger;
@@ -31,24 +32,27 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
 
     // New report
     public RescueIncident(String incidentId, AnimalCategory animalType, String species, boolean animalTrait,
-                          AnimalCondition condition, String location, int environmentalRisk, int numberOfAnimals,
-                          boolean immediateDanger, String specialRequirements, Reporter reporter)
+                          AnimalCondition condition, String location, Zone zone, int environmentalRisk,
+                          int numberOfAnimals, boolean immediateDanger, String specialRequirements, Reporter reporter)
             throws RescueException {
-        this(incidentId, animalType, species, animalTrait, condition, location, environmentalRisk,
+        this(incidentId, animalType, species, animalTrait, condition, location, zone, environmentalRisk,
                 numberOfAnimals, immediateDanger, specialRequirements, reporter,
                 LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
     }
 
     // Saved report loaded from file
     public RescueIncident(String incidentId, AnimalCategory animalType, String species, boolean animalTrait,
-                          AnimalCondition condition, String location, int environmentalRisk, int numberOfAnimals,
-                          boolean immediateDanger, String specialRequirements, Reporter reporter,
+                          AnimalCondition condition, String location, Zone zone, int environmentalRisk,
+                          int numberOfAnimals, boolean immediateDanger, String specialRequirements, Reporter reporter,
                           LocalDateTime reportedAt) throws RescueException {
         if (incidentId == null || incidentId.isBlank()) {
             throw new InvalidInputException("Incident ID is required.");
         }
         if (location == null || location.isBlank()) {
             throw new MissingLocationException("Location is missing for incident " + incidentId + ".");
+        }
+        if (zone == null) {
+            throw new MissingLocationException("Zone is missing for incident " + incidentId + ".");
         }
         if (animalType == null || condition == null) {
             throw new InvalidInputException("Animal type and condition are required.");
@@ -65,6 +69,7 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
         this.incidentId = incidentId.trim();
         this.animal = createAnimal(animalType, species, condition, animalTrait);
         this.location = location.trim();
+        this.zone = zone;
         this.environmentalRisk = environmentalRisk;
         this.numberOfAnimals = numberOfAnimals;
         this.immediateDanger = immediateDanger;
@@ -161,6 +166,7 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
                 animal.hasSpecialTrait() ? "yes" : "no",
                 animal.getCondition().name(),
                 location,
+                zone.name(),
                 String.valueOf(environmentalRisk),
                 String.valueOf(numberOfAnimals),
                 immediateDanger ? "yes" : "no",
@@ -215,6 +221,10 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
 
     public String getLocation() {
         return location;
+    }
+
+    public Zone getZone() {
+        return zone;
     }
 
     public int getEnvironmentalRisk() {
