@@ -5,16 +5,14 @@ import com.wildliferescue.exception.MissingEquipmentException;
 import com.wildliferescue.exception.TeamUnavailableException;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
 
-public class RescueTeam implements CsvSerializable {
+public class RescueTeam implements CsvSerializable, Comparable<RescueTeam> {
 
     // Skills a team can be registered with
-    public static final List<String> SKILL_OPTIONS = List.of(
+    public static final String[] SKILL_OPTIONS = {
             "Bird Handling", "Reptile Handling", "Venomous Reptile Handling", "Mammal Handling",
-            "Large Mammal Handling", "Rooftop Rescue", "Water Rescue", "Veterinary First Aid");
+            "Large Mammal Handling", "Rooftop Rescue", "Water Rescue", "Veterinary First Aid"};
 
     public static final int MAX_CAPACITY = 5;
 
@@ -54,12 +52,22 @@ public class RescueTeam implements CsvSerializable {
         this.status = TeamStatus.AVAILABLE;
     }
 
+    public static boolean isKnownSkill(String skill) {
+        for (String option : SKILL_OPTIONS) {
+            if (option.equalsIgnoreCase(skill)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Aggregation: members and equipment are created outside and passed in
     public void addMember(TeamMember member) {
         members.add(member);
     }
 
     public void addEquipment(Equipment item) {
-        if (!equipment.contains(item)) {
+        if (!ownsEquipment(item.getName())) {
             equipment.add(item);
         }
     }
@@ -73,7 +81,12 @@ public class RescueTeam implements CsvSerializable {
     }
 
     public boolean hasSkill(String skill) {
-        return skills.stream().anyMatch(s -> s.equalsIgnoreCase(skill));
+        for (String s : skills) {
+            if (s.equalsIgnoreCase(skill)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean hasEquipment(List<Equipment> required) {
@@ -81,7 +94,22 @@ public class RescueTeam implements CsvSerializable {
     }
 
     public List<Equipment> getMissingEquipment(List<Equipment> required) {
-        return required.stream().filter(item -> !equipment.contains(item)).collect(Collectors.toList());
+        List<Equipment> missing = new ArrayList<>();
+        for (Equipment item : required) {
+            if (!ownsEquipment(item.getName())) {
+                missing.add(item);
+            }
+        }
+        return missing;
+    }
+
+    private boolean ownsEquipment(String name) {
+        for (Equipment item : equipment) {
+            if (item.getName().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public synchronized boolean isAvailable() {
@@ -115,6 +143,7 @@ public class RescueTeam implements CsvSerializable {
             throw new MissingEquipmentException("Team " + teamId + " is missing equipment: " + missing + ".");
         }
         activeIncidents.add(incident);
+        // keep the association consistent on both sides
         incident.setAssignedTeam(this);
         status = TeamStatus.ASSIGNED;
     }
@@ -154,17 +183,38 @@ public class RescueTeam implements CsvSerializable {
         this.status = savedStatus;
     }
 
+    // Less busy teams come first, then by team ID
+    @Override
+    public int compareTo(RescueTeam other) {
+        int byWorkload = Integer.compare(getCurrentWorkload(), other.getCurrentWorkload());
+        if (byWorkload != 0) {
+            return byWorkload;
+        }
+        return teamId.compareTo(other.teamId);
+    }
+
     @Override
     public synchronized String toCsv() {
-        String categories = animalCategories.stream().map(Enum::name).collect(Collectors.joining(";"));
-        String equipmentText = equipment.stream()
-                .map(e -> e.getEquipmentId() + ":" + e.getName())
-                .collect(Collectors.joining(";"));
-        String memberText = members.stream()
-                .map(m -> m.getMemberId() + ":" + m.getName() + ":" + m.getPhone())
-                .collect(Collectors.joining(";"));
-        return String.join(DELIMITER, teamId, baseZone.name(), categories, String.join(";", skills), equipmentText,
-                memberText, status.name(), String.valueOf(maxSimultaneousIncidents));
+        String categories = "";
+        for (AnimalCategory category : animalCategories) {
+            categories += (categories.isEmpty() ? "" : ";") + category.name();
+        }
+        String skillText = "";
+        for (String skill : skills) {
+            skillText += (skillText.isEmpty() ? "" : ";") + skill;
+        }
+        String equipmentText = "";
+        for (Equipment item : equipment) {
+            equipmentText += (equipmentText.isEmpty() ? "" : ";") + item.getEquipmentId() + ":" + item.getName();
+        }
+        String memberText = "";
+        for (TeamMember member : members) {
+            memberText += (memberText.isEmpty() ? "" : ";")
+                    + member.getMemberId() + ":" + member.getName() + ":" + member.getPhone();
+        }
+        return teamId + DELIMITER + baseZone.name() + DELIMITER + categories + DELIMITER + skillText
+                + DELIMITER + equipmentText + DELIMITER + memberText + DELIMITER + status.name()
+                + DELIMITER + maxSimultaneousIncidents;
     }
 
     public String getTeamId() {
@@ -175,20 +225,21 @@ public class RescueTeam implements CsvSerializable {
         return baseZone;
     }
 
+    // Getters return copies so the lists cannot be changed from outside
     public List<AnimalCategory> getAnimalCategories() {
-        return Collections.unmodifiableList(animalCategories);
+        return new ArrayList<>(animalCategories);
     }
 
     public List<String> getSkills() {
-        return Collections.unmodifiableList(skills);
+        return new ArrayList<>(skills);
     }
 
     public List<TeamMember> getMembers() {
-        return Collections.unmodifiableList(members);
+        return new ArrayList<>(members);
     }
 
     public List<Equipment> getEquipment() {
-        return Collections.unmodifiableList(equipment);
+        return new ArrayList<>(equipment);
     }
 
     public synchronized List<RescueIncident> getActiveIncidents() {

@@ -32,7 +32,7 @@ public class TeamFileManager extends FileManager<RescueTeam> {
         }
         List<String> skills = new ArrayList<>();
         for (String skill : splitList(p[3])) {
-            if (RescueTeam.SKILL_OPTIONS.stream().noneMatch(s -> s.equalsIgnoreCase(skill))) {
+            if (!RescueTeam.isKnownSkill(skill)) {
                 throw new InvalidTeamException("Unknown skill '" + skill + "' for team " + p[0] + ".");
             }
             skills.add(skill);
