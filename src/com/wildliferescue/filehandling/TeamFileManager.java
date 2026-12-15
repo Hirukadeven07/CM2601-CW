@@ -7,6 +7,7 @@ import com.wildliferescue.model.Equipment;
 import com.wildliferescue.model.RescueTeam;
 import com.wildliferescue.model.TeamMember;
 import com.wildliferescue.model.TeamStatus;
+import com.wildliferescue.model.Zone;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,7 @@ import java.util.List;
 public class TeamFileManager extends FileManager<RescueTeam> {
 
     private static final String HEADER =
-            "teamId,animalCategories,skills,equipment,members,status,maxSimultaneousIncidents";
+            "teamId,baseZone,animalCategories,skills,equipment,members,status,maxSimultaneousIncidents";
 
     public TeamFileManager(String filePath) {
         super(filePath, HEADER);
@@ -23,30 +24,31 @@ public class TeamFileManager extends FileManager<RescueTeam> {
     // Lists inside a column are separated by ';' and parts of an item by ':'
     @Override
     protected RescueTeam parseLine(String line) throws RescueException {
-        String[] p = splitRow(line, 7);
+        String[] p = splitRow(line, 8);
 
         List<AnimalCategory> categories = new ArrayList<>();
-        for (String category : splitList(p[1])) {
+        for (String category : splitList(p[2])) {
             categories.add(AnimalCategory.fromString(category));
         }
         List<String> skills = new ArrayList<>();
-        for (String skill : splitList(p[2])) {
+        for (String skill : splitList(p[3])) {
             if (RescueTeam.SKILL_OPTIONS.stream().noneMatch(s -> s.equalsIgnoreCase(skill))) {
                 throw new InvalidTeamException("Unknown skill '" + skill + "' for team " + p[0] + ".");
             }
             skills.add(skill);
         }
 
-        RescueTeam team = new RescueTeam(p[0], categories, skills, parseInt(p[6], "maxSimultaneousIncidents"));
+        RescueTeam team = new RescueTeam(p[0], Zone.fromString(p[1]), categories, skills,
+                parseInt(p[7], "maxSimultaneousIncidents"));
 
-        for (String item : splitList(p[3])) {
+        for (String item : splitList(p[4])) {
             String[] parts = item.split(":");
             if (parts.length != 2) {
                 throw new InvalidTeamException("Bad equipment entry '" + item + "' for team " + p[0] + ".");
             }
             team.addEquipment(new Equipment(parts[0].trim(), parts[1].trim()));
         }
-        for (String entry : splitList(p[4])) {
+        for (String entry : splitList(p[5])) {
             String[] parts = entry.split(":");
             if (parts.length != 3) {
                 throw new InvalidTeamException("Bad member entry '" + entry + "' for team " + p[0] + ".");
@@ -56,7 +58,7 @@ public class TeamFileManager extends FileManager<RescueTeam> {
         if (team.getMembers().isEmpty()) {
             throw new InvalidTeamException("Team " + p[0] + " has no members.");
         }
-        team.restoreStatus(TeamStatus.fromString(p[5]));
+        team.restoreStatus(TeamStatus.fromString(p[6]));
         return team;
     }
 

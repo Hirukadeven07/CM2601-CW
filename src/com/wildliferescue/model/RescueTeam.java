@@ -19,6 +19,7 @@ public class RescueTeam implements CsvSerializable {
     public static final int MAX_CAPACITY = 5;
 
     private final String teamId;
+    private final Zone baseZone;
     private final List<AnimalCategory> animalCategories;
     private final List<String> skills;
     private final List<TeamMember> members = new ArrayList<>();
@@ -27,10 +28,13 @@ public class RescueTeam implements CsvSerializable {
     private TeamStatus status;
     private final int maxSimultaneousIncidents;
 
-    public RescueTeam(String teamId, List<AnimalCategory> animalCategories, List<String> skills,
+    public RescueTeam(String teamId, Zone baseZone, List<AnimalCategory> animalCategories, List<String> skills,
                       int maxSimultaneousIncidents) throws InvalidTeamException {
         if (teamId == null || !teamId.trim().matches("[A-Za-z0-9-]+")) {
             throw new InvalidTeamException("Invalid team ID '" + teamId + "'.");
+        }
+        if (baseZone == null) {
+            throw new InvalidTeamException("Team " + teamId + " must have a base zone.");
         }
         if (animalCategories == null || animalCategories.isEmpty()) {
             throw new InvalidTeamException("Team " + teamId + " must handle at least one animal category.");
@@ -43,6 +47,7 @@ public class RescueTeam implements CsvSerializable {
                     + " must be between 1 and " + MAX_CAPACITY + ".");
         }
         this.teamId = teamId.trim();
+        this.baseZone = baseZone;
         this.animalCategories = new ArrayList<>(animalCategories);
         this.skills = new ArrayList<>(skills);
         this.maxSimultaneousIncidents = maxSimultaneousIncidents;
@@ -57,6 +62,10 @@ public class RescueTeam implements CsvSerializable {
         if (!equipment.contains(item)) {
             equipment.add(item);
         }
+    }
+
+    public boolean isBasedIn(Zone zone) {
+        return baseZone == zone;
     }
 
     public boolean canHandle(AnimalCategory category) {
@@ -154,12 +163,16 @@ public class RescueTeam implements CsvSerializable {
         String memberText = members.stream()
                 .map(m -> m.getMemberId() + ":" + m.getName() + ":" + m.getPhone())
                 .collect(Collectors.joining(";"));
-        return String.join(DELIMITER, teamId, categories, String.join(";", skills), equipmentText,
+        return String.join(DELIMITER, teamId, baseZone.name(), categories, String.join(";", skills), equipmentText,
                 memberText, status.name(), String.valueOf(maxSimultaneousIncidents));
     }
 
     public String getTeamId() {
         return teamId;
+    }
+
+    public Zone getBaseZone() {
+        return baseZone;
     }
 
     public List<AnimalCategory> getAnimalCategories() {
