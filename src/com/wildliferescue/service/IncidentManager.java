@@ -8,54 +8,44 @@ import com.wildliferescue.exception.RescueException;
 import com.wildliferescue.filehandling.ActivityLogger;
 import com.wildliferescue.filehandling.IncidentFileManager;
 import com.wildliferescue.model.IncidentStatus;
+import com.wildliferescue.model.PriorityLevel;
 import com.wildliferescue.model.RescueIncident;
 import com.wildliferescue.model.RescueTeam;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.PriorityBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.PriorityQueue;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 public class IncidentManager {
 
-    private static final int WORKER_THREADS = 4;
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final String LINE = "------------------------------------------------------------"
+            + "------------------------------";
 
-    private final Map<String, RescueIncident> incidents = new ConcurrentHashMap<>();
-    private final PriorityBlockingQueue<RescueIncident> pendingQueue = new PriorityBlockingQueue<>();
-    private final ExecutorService executor;
+    // Shared by the worker threads, so every method that touches them is synchronized
+    private final Map<String, RescueIncident> incidents = new TreeMap<>();
+    private final PriorityQueue<RescueIncident> pendingQueue = new PriorityQueue<>();
     private final PriorityCalculator priorityCalculator;
     private final IncidentFileManager fileManager;
+    // Thread-safe counter, so two threads never get the same incident ID
     private final AtomicInteger idCounter = new AtomicInteger(0);
 
     public IncidentManager(PriorityCalculator priorityCalculator, IncidentFileManager fileManager) {
         this.priorityCalculator = priorityCalculator;
         this.fileManager = fileManager;
-        AtomicInteger threadCount = new AtomicInteger(1);
-        this.executor = Executors.newFixedThreadPool(WORKER_THREADS, task -> {
-            Thread thread = new Thread(task, "incident-worker-" + threadCount.getAndIncrement());
-            thread.setDaemon(true);
-            return thread;
-        });
     }
 
     // Returns the rows that could not be loaded
     public List<String> loadIncidents() throws DataFileException {
-        List<String> problems = new ArrayList<>();
-        for (RescueIncident incident : fileManager.loadAll()) {
+        List<RescueIncident> loaded = fileManager.loadAll();
+        List<String> problems = fileManager.getLoadErrors();
+        for (RescueIncident incident : loaded) {
             try {
                 addIncident(incident);
                 updateIdCounter(incident.getIncidentId());
@@ -63,27 +53,32 @@ public class IncidentManager {
                 problems.add(e.getMessage());
             }
         }
-        problems.addAll(0, fileManager.getLoadErrors());
-        rebuildPendingQueue();
         ActivityLogger.info("Loaded " + incidents.size() + " incident(s)");
-        problems.forEach(p -> ActivityLogger.warning("Skipped incident row: " + p));
+        for (String problem : problems) {
+            ActivityLogger.warning("Skipped incident row: " + problem);
+        }
         return problems;
     }
 
     // Links saved assignments back to their team objects
-    public void restoreAssignments(Collection<RescueTeam> teams) {
-        Map<String, RescueTeam> byId = teams.stream()
-                .collect(Collectors.toMap(t -> t.getTeamId().toUpperCase(), t -> t));
+    public synchronized void restoreAssignments(List<RescueTeam> teams) {
         for (RescueIncident incident : incidents.values()) {
             String teamId = incident.getAssignedTeamId();
-            if (teamId != null && incident.getStatus().isActive() && byId.containsKey(teamId.toUpperCase())) {
-                byId.get(teamId.toUpperCase()).restoreIncident(incident);
+            if (teamId == null || !incident.getStatus().isActive()) {
+                continue;
+            }
+            for (RescueTeam team : teams) {
+                if (team.getTeamId().equalsIgnoreCase(teamId)) {
+                    team.restoreIncident(incident);
+                }
             }
         }
-        teams.forEach(RescueTeam::refreshStatus);
+        for (RescueTeam team : teams) {
+            team.refreshStatus();
+        }
     }
 
-    public String generateIncidentId() {
+    public synchronized String generateIncidentId() {
         String id;
         do {
             id = String.format("INC-%04d", idCounter.incrementAndGet());
@@ -100,15 +95,18 @@ public class IncidentManager {
         return incident.getIncidentId();
     }
 
-    public RescueIncident findById(String incidentId) throws IncidentNotFoundException {
-        RescueIncident incident = incidentId == null ? null : incidents.get(incidentId.trim().toUpperCase());
+    public synchronized RescueIncident findById(String incidentId) throws IncidentNotFoundException {
+        RescueIncident incident = null;
+        if (incidentId != null) {
+            incident = incidents.get(incidentId.trim().toUpperCase());
+        }
         if (incident == null) {
             throw new IncidentNotFoundException("No incident found with ID '" + incidentId + "'.");
         }
         return incident;
     }
 
-    public void assignTeam(String incidentId, RescueTeam team) throws RescueException {
+    public synchronized void assignTeam(String incidentId, RescueTeam team) throws RescueException {
         RescueIncident incident = findById(incidentId);
         if (incident.getStatus() != IncidentStatus.PENDING_ASSIGNMENT) {
             throw new InvalidStatusException("Incident " + incident.getIncidentId() + " is already "
@@ -120,7 +118,7 @@ public class IncidentManager {
         ActivityLogger.info("Team " + team.getTeamId() + " assigned to " + incident.getIncidentId());
     }
 
-    public void updateStatus(String incidentId, IncidentStatus newStatus) throws RescueException {
+    public synchronized void updateStatus(String incidentId, IncidentStatus newStatus) throws RescueException {
         RescueIncident incident = findById(incidentId);
         if (newStatus == IncidentStatus.ASSIGNED) {
             throw new InvalidStatusException("Use the assign team option to assign an incident.");
@@ -136,59 +134,91 @@ public class IncidentManager {
         ActivityLogger.info("Incident " + incident.getIncidentId() + " status changed to " + newStatus);
     }
 
-    // Highest priority first
-    public List<RescueIncident> getPendingIncidents() {
-        List<RescueIncident> pending = new ArrayList<>(pendingQueue);
-        pending.sort(Comparator.naturalOrder());
+    // A copy of the queue is emptied with poll(), so the list comes out highest priority first
+    public synchronized List<RescueIncident> getPendingIncidents() {
+        PriorityQueue<RescueIncident> copy = new PriorityQueue<>(pendingQueue);
+        List<RescueIncident> pending = new ArrayList<>();
+        while (!copy.isEmpty()) {
+            pending.add(copy.poll());
+        }
         return pending;
     }
 
-    public List<RescueIncident> getAllIncidents() {
-        List<RescueIncident> all = new ArrayList<>(incidents.values());
-        all.sort(Comparator.comparing(RescueIncident::getIncidentId));
-        return all;
+    // TreeMap keeps the incidents sorted by ID
+    public synchronized List<RescueIncident> getAllIncidents() {
+        return new ArrayList<>(incidents.values());
     }
 
-    // Each incident is scored on a worker thread
-    public List<String> assessPrioritiesConcurrently(List<RescueIncident> toAssess) throws InterruptedException {
-        List<Callable<String>> tasks = new ArrayList<>();
-        for (RescueIncident incident : toAssess) {
-            tasks.add(() -> {
-                priorityCalculator.assess(incident);
-                ActivityLogger.info("Priority of " + incident.getIncidentId() + " recalculated - "
-                        + incident.getPriorityLevel() + " (score " + incident.getPriorityScore() + ")");
-                return String.format("[%s] %s -> %s (%d)", Thread.currentThread().getName(),
-                        incident.getIncidentId(), incident.getPriorityLevel().getLabel(), incident.getPriorityScore());
-            });
+    public synchronized List<RescueIncident> getOpenIncidents() {
+        List<RescueIncident> open = new ArrayList<>();
+        for (RescueIncident incident : incidents.values()) {
+            if (!incident.getStatus().isCompleted()) {
+                open.add(incident);
+            }
         }
-        List<String> log = collectResults(executor.invokeAll(tasks));
+        return open;
+    }
+
+    // One thread per incident; each thread writes only its own slot of the results array
+    public String[] assessPrioritiesConcurrently(List<RescueIncident> toAssess) throws InterruptedException {
+        String[] results = new String[toAssess.size()];
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < toAssess.size(); i++) {
+            RescueIncident incident = toAssess.get(i);
+            int slot = i;
+            Thread thread = new Thread(() -> results[slot] = assessOne(incident), "priority-" + (i + 1));
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
         rebuildPendingQueue();
         try {
             saveIncidents();
         } catch (DataFileException e) {
-            log.add("Warning: " + e.getMessage());
+            ActivityLogger.warning(e.getMessage());
         }
-        return log;
+        return results;
     }
 
-    // Each line of the batch file is validated and scored on a worker thread
-    public List<String> processIncomingReports(String batchFile) throws DataFileException, InterruptedException {
+    private String assessOne(RescueIncident incident) {
+        String thread = Thread.currentThread().getName();
+        try {
+            priorityCalculator.assess(incident);
+            ActivityLogger.info("Priority of " + incident.getIncidentId() + " recalculated - "
+                    + incident.getPriorityLevel() + " (score " + incident.getPriorityScore() + ")");
+            return String.format("[%s] %s -> %s (%d)", thread, incident.getIncidentId(),
+                    incident.getPriorityLevel().getLabel(), incident.getPriorityScore());
+        } catch (RescueException e) {
+            return String.format("[%s] %s failed - %s", thread, incident.getIncidentId(), e.getMessage());
+        }
+    }
+
+    // One thread per line of the batch file
+    public String[] processIncomingReports(String batchFile) throws DataFileException, InterruptedException {
         List<String> lines = fileManager.readDataLines(batchFile);
-        List<Callable<String>> tasks = new ArrayList<>();
+        String[] results = new String[lines.size()];
+        List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
-            int rowNumber = i + 1;
-            tasks.add(() -> processReportLine(line, rowNumber));
+            int slot = i;
+            Thread thread = new Thread(() -> results[slot] = processReportLine(line, slot + 1), "report-" + (i + 1));
+            threads.add(thread);
+            thread.start();
         }
-        List<String> log = collectResults(executor.invokeAll(tasks));
+        for (Thread thread : threads) {
+            thread.join();
+        }
         saveIncidents();
-        return log;
+        return results;
     }
 
     private String processReportLine(String line, int rowNumber) {
         String thread = Thread.currentThread().getName();
         try {
-            RescueIncident incident = fileManager.parseIncomingReport(line, this::generateIncidentId);
+            String[] row = fileManager.checkIncomingReport(line);
+            RescueIncident incident = fileManager.createIncomingIncident(row, generateIncidentId());
             priorityCalculator.assess(incident);
             addIncident(incident);
             ActivityLogger.info("Batch row " + rowNumber + " accepted as " + incident.getIncidentId());
@@ -201,47 +231,83 @@ public class IncidentManager {
         }
     }
 
-    private List<String> collectResults(List<Future<String>> futures) throws InterruptedException {
-        List<String> results = new ArrayList<>();
-        for (Future<String> future : futures) {
-            try {
-                results.add(future.get());
-            } catch (ExecutionException e) {
-                results.add("Task failed: " + e.getCause().getMessage());
+    // A null date means no limit on that side
+    public synchronized List<RescueIncident> getIncidentsBetween(LocalDate from, LocalDate to) {
+        List<RescueIncident> found = new ArrayList<>();
+        for (RescueIncident incident : incidents.values()) {
+            LocalDate day = incident.getReportedAt().toLocalDate();
+            if ((from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to))) {
+                found.add(incident);
             }
         }
-        return results;
+        return found;
     }
 
-    public String generateReport() {
-        List<RescueIncident> all = getAllIncidents();
-        List<RescueIncident> pending = getPendingIncidents();
-        List<RescueIncident> active = all.stream().filter(i -> i.getStatus().isActive()).collect(Collectors.toList());
-        List<RescueIncident> completed = all.stream().filter(i -> i.getStatus().isCompleted()).collect(Collectors.toList());
+    // The report is kept as a list of lines so it can be printed and written to a file
+    public List<String> generateReport(List<RescueIncident> selected, String period) {
+        PriorityQueue<RescueIncident> pendingOrder = new PriorityQueue<>();
+        List<RescueIncident> active = new ArrayList<>();
+        List<RescueIncident> completed = new ArrayList<>();
+        int[] byStatus = new int[IncidentStatus.values().length];
+        int[] byPriority = new int[PriorityLevel.values().length];
+        Map<String, Integer> byTeam = new TreeMap<>();
+        for (RescueIncident incident : selected) {
+            IncidentStatus status = incident.getStatus();
+            if (status == IncidentStatus.PENDING_ASSIGNMENT) {
+                pendingOrder.add(incident);
+            } else if (status.isActive()) {
+                active.add(incident);
+            } else if (status.isCompleted()) {
+                completed.add(incident);
+            }
+            byStatus[status.ordinal()]++;
+            byPriority[incident.getPriorityLevel().ordinal()]++;
+            String team = incident.getAssignedTeamId() == null ? "Not assigned" : incident.getAssignedTeamId();
+            byTeam.put(team, byTeam.getOrDefault(team, 0) + 1);
+        }
+        List<RescueIncident> pending = new ArrayList<>();
+        while (!pendingOrder.isEmpty()) {
+            pending.add(pendingOrder.poll());
+        }
 
-        StringBuilder report = new StringBuilder();
-        report.append("URBAN WILDLIFE RESCUE - INCIDENT REPORT\n");
-        report.append("Generated: ").append(LocalDateTime.now().format(DISPLAY_TIME)).append("\n");
-        report.append("=".repeat(90)).append("\n");
-        report.append(String.format("Total incidents: %d | Pending: %d | Active: %d | Completed: %d%n",
-                all.size(), pending.size(), active.size(), completed.size()));
-
-        appendSection(report, "PENDING INCIDENTS (highest priority first)", pending);
-        appendSection(report, "ACTIVE INCIDENTS", active);
-        appendSection(report, "COMPLETED INCIDENTS (rescued or closed)", completed);
-        return report.toString();
+        List<String> report = new ArrayList<>();
+        report.add("URBAN WILDLIFE RESCUE - INCIDENT REPORT");
+        report.add("Generated: " + LocalDateTime.now().format(DISPLAY_TIME) + " | Period: " + period);
+        report.add(LINE);
+        report.add("Total incidents: " + selected.size());
+        String line = "By status:";
+        for (IncidentStatus status : IncidentStatus.values()) {
+            line += " " + status.getLabel() + " " + byStatus[status.ordinal()] + " |";
+        }
+        report.add(line.substring(0, line.length() - 2));
+        line = "By priority:";
+        for (PriorityLevel level : PriorityLevel.values()) {
+            line += " " + level.getLabel() + " " + byPriority[level.ordinal()] + " |";
+        }
+        report.add(line.substring(0, line.length() - 2));
+        line = "By team:";
+        for (Map.Entry<String, Integer> entry : byTeam.entrySet()) {
+            line += " " + entry.getKey() + " " + entry.getValue() + " |";
+        }
+        report.add(line.substring(0, line.length() - 2));
+        addSection(report, "PENDING INCIDENTS (highest priority first)", pending);
+        addSection(report, "ACTIVE INCIDENTS", active);
+        addSection(report, "COMPLETED INCIDENTS (rescued or closed)", completed);
+        return report;
     }
 
-    private void appendSection(StringBuilder report, String title, List<RescueIncident> list) {
-        report.append("\n").append(title).append("\n").append("-".repeat(90)).append("\n");
+    private void addSection(List<String> report, String title, List<RescueIncident> list) {
+        report.add("");
+        report.add(title);
+        report.add(LINE);
         if (list.isEmpty()) {
-            report.append("None\n");
+            report.add("None");
             return;
         }
-        report.append(String.format("%-9s %-9s %-5s %-22s %-28s %-6s %s%n",
+        report.add(String.format("%-9s %-9s %-5s %-22s %-28s %-6s %s",
                 "ID", "Priority", "Score", "Animal", "Location", "Team", "Reported"));
         for (RescueIncident i : list) {
-            report.append(String.format("%-9s %-9s %-5d %-22s %-28s %-6s %s%n",
+            report.add(String.format("%-9s %-9s %-5d %-22s %-28s %-6s %s",
                     i.getIncidentId(), i.getPriorityLevel().getLabel(), i.getPriorityScore(),
                     shorten(i.getAnimal().getSpecies() + " (" + i.getAnimal().getCategory().getLabel() + ")", 22),
                     shorten(i.getLocation(), 28),
@@ -250,48 +316,41 @@ public class IncidentManager {
         }
     }
 
-    public String saveReport(String report) throws DataFileException {
-        String fileName = "rescue_report_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".txt";
+    public String saveReport(List<String> report) throws DataFileException {
+        String fileName = "rescue_report_"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".txt";
         String path = fileManager.saveReport(report, fileName);
         ActivityLogger.info("Report saved to " + path);
         return path;
     }
 
-    public void shutdown() {
-        ActivityLogger.info("System closed");
-        executor.shutdown();
-        try {
-            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            executor.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private void addIncident(RescueIncident incident) throws DuplicateIncidentException {
+    private synchronized void addIncident(RescueIncident incident) throws DuplicateIncidentException {
         String key = incident.getIncidentId().toUpperCase();
-        if (incidents.putIfAbsent(key, incident) != null) {
+        if (incidents.containsKey(key)) {
             throw new DuplicateIncidentException("Duplicate incident ID " + incident.getIncidentId() + ".");
         }
+        incidents.put(key, incident);
         if (incident.getStatus() == IncidentStatus.PENDING_ASSIGNMENT) {
             pendingQueue.add(incident);
         }
     }
 
     // Scores may have changed so the queue order must be rebuilt
-    private void rebuildPendingQueue() {
+    private synchronized void rebuildPendingQueue() {
         pendingQueue.clear();
-        incidents.values().stream()
-                .filter(i -> i.getStatus() == IncidentStatus.PENDING_ASSIGNMENT)
-                .forEach(pendingQueue::add);
+        for (RescueIncident incident : incidents.values()) {
+            if (incident.getStatus() == IncidentStatus.PENDING_ASSIGNMENT) {
+                pendingQueue.add(incident);
+            }
+        }
     }
 
     private void updateIdCounter(String incidentId) {
         if (incidentId.matches("INC-\\d+")) {
             int number = Integer.parseInt(incidentId.substring(4));
-            idCounter.accumulateAndGet(number, Math::max);
+            if (number > idCounter.get()) {
+                idCounter.set(number);
+            }
         }
     }
 
