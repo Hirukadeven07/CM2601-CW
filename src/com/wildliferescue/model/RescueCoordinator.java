@@ -3,7 +3,6 @@ package com.wildliferescue.model;
 import com.wildliferescue.exception.InvalidInputException;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 // Staff member who manages the rescue teams
@@ -28,7 +27,7 @@ public class RescueCoordinator {
     }
 
     public List<RescueTeam> getManagedTeams() {
-        return Collections.unmodifiableList(managedTeams);
+        return new ArrayList<>(managedTeams);
     }
 
     public String getStaffId() {

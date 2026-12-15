@@ -7,10 +7,8 @@ import com.wildliferescue.exception.MissingLocationException;
 import com.wildliferescue.exception.RescueException;
 
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 public class RescueIncident implements CsvSerializable, Comparable<RescueIncident> {
 
@@ -37,7 +35,7 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
             throws RescueException {
         this(incidentId, animalType, species, animalTrait, condition, location, zone, environmentalRisk,
                 numberOfAnimals, immediateDanger, specialRequirements, reporter,
-                LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+                LocalDateTime.now().withNano(0));
     }
 
     // Saved report loaded from file
@@ -80,7 +78,7 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
         this.status = IncidentStatus.PENDING_ASSIGNMENT;
     }
 
-    // Composition: the incident creates and owns its animal
+    // Composition: the part (Animal) is created inside the whole (RescueIncident)
     private Animal createAnimal(AnimalCategory type, String species, AnimalCondition condition, boolean trait) {
         String name = (species == null || species.isBlank()) ? type.getLabel() : species.trim();
         switch (type) {
@@ -158,27 +156,26 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
     }
 
     @Override
-    public String toCsv() {
-        return String.join(DELIMITER,
-                incidentId,
-                animal.getCategory().name(),
-                animal.getSpecies(),
-                animal.hasSpecialTrait() ? "yes" : "no",
-                animal.getCondition().name(),
-                location,
-                zone.name(),
-                String.valueOf(environmentalRisk),
-                String.valueOf(numberOfAnimals),
-                immediateDanger ? "yes" : "no",
-                specialRequirements,
-                reporter.getName(),
-                reporter.getPhone(),
-                reporter.getEmail(),
-                String.valueOf(priorityScore),
-                priorityLevel.name(),
-                status.name(),
-                assignedTeamId == null ? "" : assignedTeamId,
-                reportedAt.toString());
+    public synchronized String toCsv() {
+        return incidentId + DELIMITER
+                + animal.getCategory().name() + DELIMITER
+                + animal.getSpecies() + DELIMITER
+                + (animal.hasSpecialTrait() ? "yes" : "no") + DELIMITER
+                + animal.getCondition().name() + DELIMITER
+                + location + DELIMITER
+                + zone.name() + DELIMITER
+                + environmentalRisk + DELIMITER
+                + numberOfAnimals + DELIMITER
+                + (immediateDanger ? "yes" : "no") + DELIMITER
+                + specialRequirements + DELIMITER
+                + reporter.getName() + DELIMITER
+                + reporter.getPhone() + DELIMITER
+                + reporter.getEmail() + DELIMITER
+                + priorityScore + DELIMITER
+                + priorityLevel.name() + DELIMITER
+                + status.name() + DELIMITER
+                + (assignedTeamId == null ? "" : assignedTeamId) + DELIMITER
+                + reportedAt;
     }
 
     // Critical first, then higher score, then the older report
@@ -193,22 +190,6 @@ public class RescueIncident implements CsvSerializable, Comparable<RescueInciden
             return byScore;
         }
         return reportedAt.compareTo(other.reportedAt);
-    }
-
-    @Override
-    public boolean equals(Object other) {
-        if (this == other) {
-            return true;
-        }
-        if (!(other instanceof RescueIncident)) {
-            return false;
-        }
-        return incidentId.equals(((RescueIncident) other).incidentId);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(incidentId);
     }
 
     public String getIncidentId() {

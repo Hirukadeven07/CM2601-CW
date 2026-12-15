@@ -4,7 +4,7 @@ public class Bird extends Animal {
 
     private boolean canFly;
 
-    public Bird(String species, AnimalCondition condition, boolean canFly) {
+    Bird(String species, AnimalCondition condition, boolean canFly) {
         super(species, condition);
         this.canFly = canFly;
     }

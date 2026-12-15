@@ -4,7 +4,7 @@ public class Reptile extends Animal {
 
     private boolean venomous;
 
-    public Reptile(String species, AnimalCondition condition, boolean venomous) {
+    Reptile(String species, AnimalCondition condition, boolean venomous) {
         super(species, condition);
         this.venomous = venomous;
     }

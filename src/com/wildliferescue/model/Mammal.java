@@ -4,7 +4,7 @@ public class Mammal extends Animal {
 
     private boolean largeSize;
 
-    public Mammal(String species, AnimalCondition condition, boolean largeSize) {
+    Mammal(String species, AnimalCondition condition, boolean largeSize) {
         super(species, condition);
         this.largeSize = largeSize;
     }
