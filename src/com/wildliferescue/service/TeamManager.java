@@ -8,14 +8,14 @@ import com.wildliferescue.model.RescueIncident;
 import com.wildliferescue.model.RescueTeam;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.TreeMap;
 
 public class TeamManager {
 
-    private final Map<String, RescueTeam> teams = new LinkedHashMap<>();
+    // TreeMap keeps the teams sorted by ID
+    private final Map<String, RescueTeam> teams = new TreeMap<>();
     private final TeamMatcher teamMatcher;
     private final TeamFileManager fileManager;
 
@@ -26,17 +26,19 @@ public class TeamManager {
 
     // Returns the rows that could not be loaded
     public List<String> loadTeams() throws DataFileException {
-        List<String> problems = new ArrayList<>();
-        for (RescueTeam team : fileManager.loadAll()) {
+        List<RescueTeam> loaded = fileManager.loadAll();
+        List<String> problems = fileManager.getLoadErrors();
+        for (RescueTeam team : loaded) {
             try {
                 registerTeam(team);
             } catch (InvalidTeamException e) {
                 problems.add(e.getMessage());
             }
         }
-        problems.addAll(0, fileManager.getLoadErrors());
         ActivityLogger.info("Loaded " + teams.size() + " team(s)");
-        problems.forEach(p -> ActivityLogger.warning("Skipped team row: " + p));
+        for (String problem : problems) {
+            ActivityLogger.warning("Skipped team row: " + problem);
+        }
         return problems;
     }
 
@@ -56,7 +58,10 @@ public class TeamManager {
     }
 
     public synchronized RescueTeam findById(String teamId) throws InvalidTeamException {
-        RescueTeam team = teamId == null ? null : teams.get(teamId.trim().toUpperCase());
+        RescueTeam team = null;
+        if (teamId != null) {
+            team = teams.get(teamId.trim().toUpperCase());
+        }
         if (team == null) {
             throw new InvalidTeamException("No team found with ID '" + teamId + "'.");
         }
@@ -68,15 +73,20 @@ public class TeamManager {
     }
 
     public synchronized List<RescueTeam> getAvailableTeams() {
-        return teams.values().stream().filter(RescueTeam::isAvailable).collect(Collectors.toList());
+        List<RescueTeam> available = new ArrayList<>();
+        for (RescueTeam team : teams.values()) {
+            if (team.isAvailable()) {
+                available.add(team);
+            }
+        }
+        return available;
     }
 
     public List<RescueTeam> findSuitableTeams(RescueIncident incident) {
         return teamMatcher.findSuitableTeams(incident, getAllTeams());
     }
 
-    public Map<RescueIncident, List<RescueTeam>> searchConcurrently(List<RescueIncident> pending)
-            throws InterruptedException {
+    public List<List<RescueTeam>> searchConcurrently(List<RescueIncident> pending) throws InterruptedException {
         return teamMatcher.searchConcurrently(pending, getAllTeams());
     }
 
