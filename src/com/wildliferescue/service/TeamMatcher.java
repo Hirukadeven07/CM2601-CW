@@ -2,6 +2,7 @@ package com.wildliferescue.service;
 
 import com.wildliferescue.model.RescueIncident;
 import com.wildliferescue.model.RescueTeam;
+import com.wildliferescue.model.Zone;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,12 +19,12 @@ public class TeamMatcher {
 
     private static final int SEARCH_THREADS = 3;
 
-    // Suitable teams, least busy first
+    // Suitable teams, same zone first and then least busy
     public List<RescueTeam> findSuitableTeams(RescueIncident incident, List<RescueTeam> teams) {
         List<RescueTeam> suitable = teams.stream()
                 .filter(team -> isSuitable(team, incident))
                 .collect(Collectors.toList());
-        return rankByWorkload(suitable);
+        return rank(suitable, incident.getZone());
     }
 
     // One search task per pending incident
@@ -57,8 +58,9 @@ public class TeamMatcher {
                 && team.hasEquipment(incident.getRequiredEquipment());
     }
 
-    private List<RescueTeam> rankByWorkload(List<RescueTeam> teams) {
-        teams.sort(Comparator.comparingInt(RescueTeam::getCurrentWorkload)
+    private List<RescueTeam> rank(List<RescueTeam> teams, Zone zone) {
+        teams.sort(Comparator.comparing((RescueTeam team) -> !team.isBasedIn(zone))
+                .thenComparingInt(RescueTeam::getCurrentWorkload)
                 .thenComparing(RescueTeam::getTeamId));
         return teams;
     }
