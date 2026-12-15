@@ -83,20 +83,15 @@ public class InputHelper {
         }
     }
 
-    public <T> T readChoice(String title, List<T> options) {
-        System.out.println(title);
-        for (int i = 0; i < options.size(); i++) {
-            System.out.printf("  %d. %s%n", i + 1, options.get(i));
-        }
-        return options.get(readInt("Choose 1-" + options.size() + ": ", 1, options.size()) - 1);
+    // Generic method: works for an array of any type, e.g. Zone.values()
+    public <T> T readChoice(String title, T[] options) {
+        printOptions(title, options);
+        return options[readInt("Choose 1-" + options.length + ": ", 1, options.length) - 1];
     }
 
     // Accepts a list such as 1,3,4
-    public <T> List<T> readMultipleChoice(String title, List<T> options, boolean allowNone) {
-        System.out.println(title);
-        for (int i = 0; i < options.size(); i++) {
-            System.out.printf("  %d. %s%n", i + 1, options.get(i));
-        }
+    public <T> List<T> readMultipleChoice(String title, T[] options, boolean allowNone) {
+        printOptions(title, options);
         String hint = allowNone ? " (e.g. 1,3 or 0 for none): " : " (e.g. 1,3): ";
         while (true) {
             String value = readLine("Choose" + hint);
@@ -111,16 +106,23 @@ public class InputHelper {
         }
     }
 
-    private <T> List<T> parseSelection(String value, List<T> options) {
+    private <T> void printOptions(String title, T[] options) {
+        System.out.println(title);
+        for (int i = 0; i < options.length; i++) {
+            System.out.printf("  %d. %s%n", i + 1, options[i]);
+        }
+    }
+
+    private <T> List<T> parseSelection(String value, T[] options) {
         List<T> chosen = new ArrayList<>();
         for (String part : value.split(",")) {
             try {
                 int index = Integer.parseInt(part.trim()) - 1;
-                if (index < 0 || index >= options.size()) {
+                if (index < 0 || index >= options.length) {
                     return null;
                 }
-                if (!chosen.contains(options.get(index))) {
-                    chosen.add(options.get(index));
+                if (!chosen.contains(options[index])) {
+                    chosen.add(options[index]);
                 }
             } catch (NumberFormatException e) {
                 return null;

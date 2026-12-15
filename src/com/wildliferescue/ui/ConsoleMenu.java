@@ -21,13 +21,13 @@ import com.wildliferescue.service.PriorityCalculator;
 import com.wildliferescue.service.TeamManager;
 import com.wildliferescue.service.TeamMatcher;
 
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Scanner;
-import java.util.stream.Collectors;
 
 public class ConsoleMenu {
 
@@ -35,7 +35,9 @@ public class ConsoleMenu {
     private static final String TEAM_FILE = "data/teams.csv";
     private static final String BATCH_FILE = "data/incoming_reports.csv";
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static final String LINE = "-".repeat(100);
+    private static final String LINE = "--------------------------------------------------"
+            + "--------------------------------------------------";
+    private static final String DOUBLE_LINE = "============================================================";
 
     private final InputHelper input;
     private final IncidentManager incidentManager;
@@ -49,9 +51,9 @@ public class ConsoleMenu {
     }
 
     public void start() {
-        System.out.println("=".repeat(60));
+        System.out.println(DOUBLE_LINE);
         System.out.println("   URBAN WILDLIFE RESCUE COORDINATION SYSTEM");
-        System.out.println("=".repeat(60));
+        System.out.println(DOUBLE_LINE);
         try {
             loadData();
             signIn();
@@ -59,7 +61,7 @@ public class ConsoleMenu {
         } catch (NoSuchElementException e) {
             System.out.println("\nInput closed.");
         } finally {
-            incidentManager.shutdown();
+            ActivityLogger.info("System closed");
             System.out.println("Goodbye.");
         }
     }
@@ -82,7 +84,9 @@ public class ConsoleMenu {
     private void printProblems(String file, List<String> problems) {
         if (!problems.isEmpty()) {
             System.out.println("Skipped invalid data in " + file + ":");
-            problems.forEach(p -> System.out.println("  - " + p));
+            for (String problem : problems) {
+                System.out.println("  - " + problem);
+            }
         }
     }
 
@@ -95,7 +99,9 @@ public class ConsoleMenu {
                 System.out.println("  " + e.getMessage());
             }
         }
-        teamManager.getAllTeams().forEach(coordinator::registerTeam);
+        for (RescueTeam team : teamManager.getAllTeams()) {
+            coordinator.registerTeam(team);
+        }
         System.out.println("Welcome, " + coordinator.getName() + ".");
         ActivityLogger.info("Coordinator " + coordinator.getStaffId() + " signed in");
     }
@@ -106,21 +112,44 @@ public class ConsoleMenu {
             int choice = input.readInt("Select an option: ", 0, 12);
             System.out.println();
             switch (choice) {
-                case 1 -> reportIncident();
-                case 2 -> viewIncidents();
-                case 3 -> viewPendingIncidents();
-                case 4 -> assignTeam();
-                case 5 -> updateIncidentStatus();
-                case 6 -> registerTeam();
-                case 7 -> viewTeams();
-                case 8 -> changeTeamAvailability();
-                case 9 -> processIncomingReports();
-                case 10 -> recalculatePriorities();
-                case 11 -> searchTeamsForPending();
-                case 12 -> generateReport();
-                default -> {
+                case 1:
+                    reportIncident();
+                    break;
+                case 2:
+                    viewIncidents();
+                    break;
+                case 3:
+                    viewPendingIncidents();
+                    break;
+                case 4:
+                    assignTeam();
+                    break;
+                case 5:
+                    updateIncidentStatus();
+                    break;
+                case 6:
+                    registerTeam();
+                    break;
+                case 7:
+                    viewTeams();
+                    break;
+                case 8:
+                    changeTeamAvailability();
+                    break;
+                case 9:
+                    processIncomingReports();
+                    break;
+                case 10:
+                    recalculatePriorities();
+                    break;
+                case 11:
+                    searchTeamsForPending();
+                    break;
+                case 12:
+                    generateReport();
+                    break;
+                default:
                     return;
-                }
             }
         }
     }
@@ -148,9 +177,9 @@ public class ConsoleMenu {
         AnimalCategory type = readAnimalType();
         String species = input.readText("Species / description (e.g. pigeon): ");
         boolean trait = input.readYesNo(traitQuestion(type));
-        AnimalCondition condition = input.readChoice("Condition:", List.of(AnimalCondition.values()));
+        AnimalCondition condition = input.readChoice("Condition:", AnimalCondition.values());
         String location = input.readText("Approximate location: ");
-        Zone zone = input.readChoice("Zone of the city:", List.of(Zone.values()));
+        Zone zone = input.readChoice("Zone of the city:", Zone.values());
         int risk = input.readInt("Environmental risk 1-5 (1 = quiet garden, 5 = busy road / rooftop / water): ", 1, 5);
         int count = input.readInt("Number of animals involved: ", 1, 100);
         boolean danger = input.readYesNo("Is the animal in immediate danger?");
@@ -164,7 +193,7 @@ public class ConsoleMenu {
         try {
             Reporter reporter = new Reporter(name, phone, email);
             RescueIncident incident = new RescueIncident(incidentManager.generateIncidentId(), type, species, trait,
-                    condition, location, zone, risk, count, danger, String.join(";", equipment), reporter);
+                    condition, location, zone, risk, count, danger, joinText(equipment, ";"), reporter);
             String id = incidentManager.reportIncident(incident);
             System.out.printf("%nIncident %s recorded. Priority: %s (score %d)%n",
                     id, incident.getPriorityLevel(), incident.getPriorityScore());
@@ -207,10 +236,15 @@ public class ConsoleMenu {
         if (all.isEmpty()) {
             return;
         }
-        String id = input.readLine("\nEnter an incident ID for full details (or press Enter to go back): ");
-        if (!id.isEmpty()) {
+        // Ask again until the ID is found or the user goes back
+        while (true) {
+            String id = input.readLine("\nEnter an incident ID for full details (or press Enter to go back): ");
+            if (id.isEmpty()) {
+                return;
+            }
             try {
                 printIncidentDetails(incidentManager.findById(id));
+                return;
             } catch (RescueException e) {
                 System.out.println(e.getMessage());
             }
@@ -271,54 +305,94 @@ public class ConsoleMenu {
             return;
         }
         printIncidentTable(pending);
-        String incidentId = input.readLine("\nIncident ID to assign (Enter to cancel): ");
-        if (incidentId.isEmpty()) {
-            return;
-        }
-        try {
-            RescueIncident incident = incidentManager.findById(incidentId);
-            List<RescueTeam> suitable = teamManager.findSuitableTeams(incident);
-            if (suitable.isEmpty()) {
-                System.out.println("No suitable team is available. " + incident.getIncidentId()
-                        + " stays in Pending Assignment.");
-                ActivityLogger.info("No suitable team for " + incident.getIncidentId() + ", left pending");
+        RescueIncident incident = null;
+        while (incident == null) {
+            String incidentId = input.readLine("\nIncident ID to assign (Enter to cancel): ");
+            if (incidentId.isEmpty()) {
                 return;
             }
-            System.out.println("\nSuitable teams for the " + incident.getZone()
-                    + " zone (same zone first, then least busy):");
-            printTeamTable(suitable);
-            System.out.println("Recommended: " + suitable.get(0).getTeamId());
+            try {
+                incident = incidentManager.findById(incidentId);
+                if (incident.getStatus() != IncidentStatus.PENDING_ASSIGNMENT) {
+                    System.out.println("Incident " + incident.getIncidentId() + " is already "
+                            + incident.getStatus().getLabel().toLowerCase() + ".");
+                    incident = null;
+                }
+            } catch (RescueException e) {
+                System.out.println(e.getMessage());
+            }
+        }
+
+        List<RescueTeam> suitable = teamManager.findSuitableTeams(incident);
+        if (suitable.isEmpty()) {
+            System.out.println("No suitable team is available. " + incident.getIncidentId()
+                    + " stays in Pending Assignment.");
+            ActivityLogger.info("No suitable team for " + incident.getIncidentId() + ", left pending");
+            return;
+        }
+        System.out.println("\nSuitable teams for the " + incident.getZone()
+                + " zone (same zone first, then least busy):");
+        printTeamTable(suitable);
+        System.out.println("Recommended: " + suitable.get(0).getTeamId());
+        // The team checks its own rules; on failure the coordinator picks another team
+        while (true) {
             String teamId = input.readLine("Team ID to assign (Enter to cancel): ");
             if (teamId.isEmpty()) {
                 return;
             }
-            RescueTeam team = teamManager.findById(teamId);
-            incidentManager.assignTeam(incident.getIncidentId(), team);
-            teamManager.saveTeams();
-            System.out.println("Team " + team.getTeamId() + " assigned to " + incident.getIncidentId() + ".");
-        } catch (RescueException e) {
-            System.out.println("Assignment failed: " + e.getMessage());
-            ActivityLogger.warning("Assignment failed - " + e.getMessage());
+            try {
+                RescueTeam team = teamManager.findById(teamId);
+                incidentManager.assignTeam(incident.getIncidentId(), team);
+                teamManager.saveTeams();
+                System.out.println("Team " + team.getTeamId() + " assigned to " + incident.getIncidentId() + ".");
+                return;
+            } catch (DataFileException e) {
+                System.out.println("Changes could not be saved: " + e.getMessage());
+                ActivityLogger.warning(e.getMessage());
+                return;
+            } catch (RescueException e) {
+                System.out.println("Assignment failed: " + e.getMessage());
+                ActivityLogger.warning("Assignment failed - " + e.getMessage());
+            }
         }
     }
 
     private void updateIncidentStatus() {
         System.out.println("UPDATE INCIDENT STATUS");
-        String incidentId = input.readLine("Incident ID (Enter to cancel): ");
-        if (incidentId.isEmpty()) {
-            return;
+        RescueIncident incident = null;
+        while (incident == null) {
+            String incidentId = input.readLine("Incident ID (Enter to cancel): ");
+            if (incidentId.isEmpty()) {
+                return;
+            }
+            try {
+                incident = incidentManager.findById(incidentId);
+                // A closed incident cannot move to any other status
+                if (incident.getStatus() == IncidentStatus.CLOSED) {
+                    System.out.println("Incident " + incident.getIncidentId() + " is already closed.");
+                    incident = null;
+                }
+            } catch (RescueException e) {
+                System.out.println(e.getMessage());
+            }
         }
-        try {
-            RescueIncident incident = incidentManager.findById(incidentId);
-            System.out.println("Current status: " + incident.getStatus());
-            List<IncidentStatus> options = List.of(IncidentStatus.IN_PROGRESS, IncidentStatus.RESCUED, IncidentStatus.CLOSED);
+        System.out.println("Current status: " + incident.getStatus());
+        IncidentStatus[] options = {IncidentStatus.IN_PROGRESS, IncidentStatus.RESCUED, IncidentStatus.CLOSED};
+        while (true) {
             IncidentStatus newStatus = input.readChoice("New status:", options);
-            incidentManager.updateStatus(incident.getIncidentId(), newStatus);
-            teamManager.saveTeams();
-            System.out.println(incident.getIncidentId() + " is now " + newStatus + ".");
-        } catch (RescueException e) {
-            System.out.println("Update failed: " + e.getMessage());
-            ActivityLogger.warning("Status update failed - " + e.getMessage());
+            try {
+                incidentManager.updateStatus(incident.getIncidentId(), newStatus);
+                teamManager.saveTeams();
+                System.out.println(incident.getIncidentId() + " is now " + newStatus + ".");
+                return;
+            } catch (DataFileException e) {
+                System.out.println("Changes could not be saved: " + e.getMessage());
+                ActivityLogger.warning(e.getMessage());
+                return;
+            } catch (RescueException e) {
+                System.out.println("Update failed: " + e.getMessage());
+                ActivityLogger.warning("Status update failed - " + e.getMessage());
+            }
         }
     }
 
@@ -326,9 +400,9 @@ public class ConsoleMenu {
         System.out.println("REGISTER RESCUE TEAM");
         String teamId = teamManager.generateTeamId();
         System.out.println("New team ID: " + teamId);
-        Zone zone = input.readChoice("Base zone:", List.of(Zone.values()));
+        Zone zone = input.readChoice("Base zone:", Zone.values());
         List<AnimalCategory> categories = input.readMultipleChoice("Animal categories handled:",
-                List.of(AnimalCategory.values()), false);
+                AnimalCategory.values(), false);
         List<String> skills = input.readMultipleChoice("Rescue skills:", RescueTeam.SKILL_OPTIONS, false);
         List<String> equipment = input.readMultipleChoice("Available equipment:", Equipment.TYPES, true);
         int max = input.readInt("Maximum simultaneous incidents (1-" + RescueTeam.MAX_CAPACITY + "): ",
@@ -368,14 +442,15 @@ public class ConsoleMenu {
         for (RescueTeam team : teams) {
             System.out.println("\n" + team.getTeamId() + " - " + team.getStatus() + " - based in "
                     + team.getBaseZone() + " zone");
-            System.out.println("  Members   : " + team.getMembers().stream().map(TeamMember::toString)
-                    .collect(Collectors.joining(", ")));
-            System.out.println("  Skills    : " + String.join(", ", team.getSkills()));
+            List<String> active = new ArrayList<>();
+            for (RescueIncident incident : team.getActiveIncidents()) {
+                active.add(incident.getIncidentId());
+            }
+            System.out.println("  Members   : " + joinText(team.getMembers(), ", "));
+            System.out.println("  Skills    : " + joinText(team.getSkills(), ", "));
             System.out.println("  Equipment : " + (team.getEquipment().isEmpty() ? "None"
-                    : team.getEquipment().stream().map(Equipment::getName).collect(Collectors.joining(", "))));
-            List<String> active = team.getActiveIncidents().stream().map(RescueIncident::getIncidentId)
-                    .collect(Collectors.toList());
-            System.out.println("  Incidents : " + (active.isEmpty() ? "None" : String.join(", ", active)));
+                    : joinText(team.getEquipment(), ", ")));
+            System.out.println("  Incidents : " + (active.isEmpty() ? "None" : joinText(active, ", ")));
         }
     }
 
@@ -390,9 +465,9 @@ public class ConsoleMenu {
                     t.getBaseZone(),
                     t.getStatus(),
                     t.getCurrentWorkload() + "/" + t.getMaxSimultaneousIncidents(),
-                    t.getAnimalCategories().stream().map(AnimalCategory::toString).collect(Collectors.joining(", ")),
+                    joinText(t.getAnimalCategories(), ", "),
                     t.getMembers().size(),
-                    shorten(t.getEquipment().stream().map(Equipment::getName).collect(Collectors.joining(", ")), 36));
+                    shorten(joinText(t.getEquipment(), ", "), 36));
         }
     }
 
@@ -420,12 +495,14 @@ public class ConsoleMenu {
             file = BATCH_FILE;
         }
         try {
-            List<String> log = incidentManager.processIncomingReports(file);
-            if (log.isEmpty()) {
+            String[] results = incidentManager.processIncomingReports(file);
+            if (results.length == 0) {
                 System.out.println("No reports found in " + file + ".");
                 return;
             }
-            log.forEach(System.out::println);
+            for (String result : results) {
+                System.out.println(result);
+            }
         } catch (DataFileException e) {
             System.out.println("Error: " + e.getMessage());
             ActivityLogger.warning(e.getMessage());
@@ -437,15 +514,15 @@ public class ConsoleMenu {
 
     private void recalculatePriorities() {
         System.out.println("RECALCULATE PRIORITIES");
-        List<RescueIncident> open = incidentManager.getAllIncidents().stream()
-                .filter(i -> !i.getStatus().isCompleted())
-                .collect(Collectors.toList());
+        List<RescueIncident> open = incidentManager.getOpenIncidents();
         if (open.isEmpty()) {
             System.out.println("No open incidents.");
             return;
         }
         try {
-            incidentManager.assessPrioritiesConcurrently(open).forEach(System.out::println);
+            for (String result : incidentManager.assessPrioritiesConcurrently(open)) {
+                System.out.println(result);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             System.out.println("Recalculation was interrupted.");
@@ -460,14 +537,16 @@ public class ConsoleMenu {
             return;
         }
         try {
-            Map<RescueIncident, List<RescueTeam>> results = teamManager.searchConcurrently(pending);
-            for (Map.Entry<RescueIncident, List<RescueTeam>> entry : results.entrySet()) {
-                RescueIncident incident = entry.getKey();
+            List<List<RescueTeam>> results = teamManager.searchConcurrently(pending);
+            for (int i = 0; i < pending.size(); i++) {
+                RescueIncident incident = pending.get(i);
                 List<String> teamIds = new ArrayList<>();
-                entry.getValue().forEach(t -> teamIds.add(t.getTeamId()));
+                for (RescueTeam team : results.get(i)) {
+                    teamIds.add(team.getTeamId());
+                }
                 System.out.printf("%-9s %-9s %-24s -> %s%n", incident.getIncidentId(), incident.getPriorityLevel(),
                         shorten(incident.getAnimal().getSpecies(), 24),
-                        teamIds.isEmpty() ? "no suitable team (stays pending)" : String.join(", ", teamIds));
+                        teamIds.isEmpty() ? "no suitable team (stays pending)" : joinText(teamIds, ", "));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -476,14 +555,57 @@ public class ConsoleMenu {
     }
 
     private void generateReport() {
-        String report = incidentManager.generateReport();
-        System.out.println(report);
+        System.out.println("GENERATE RESCUE REPORT");
+        LocalDate from = null;
+        LocalDate to = null;
+        boolean valid = false;
+        while (!valid) {
+            String fromText = input.readLine("From date (yyyy-MM-dd, Enter for all dates): ");
+            if (fromText.isEmpty()) {
+                from = null;
+                to = null;
+                valid = true;
+                continue;
+            }
+            String toText = input.readLine("To date (yyyy-MM-dd): ");
+            try {
+                from = LocalDate.parse(fromText);
+                to = LocalDate.parse(toText);
+                if (to.isBefore(from)) {
+                    System.out.println("The end date is before the start date.");
+                } else {
+                    valid = true;
+                }
+            } catch (DateTimeParseException e) {
+                System.out.println("Dates must be written like 2026-12-01.");
+            }
+        }
+
+        List<RescueIncident> selected = incidentManager.getIncidentsBetween(from, to);
+        if (selected.isEmpty()) {
+            System.out.println("No incidents were reported in that period.");
+            return;
+        }
+        String period = from == null ? "all dates" : from + " to " + to;
+        List<String> report = incidentManager.generateReport(selected, period);
+        for (String line : report) {
+            System.out.println(line);
+        }
         try {
             System.out.println("Report saved to " + incidentManager.saveReport(report));
         } catch (DataFileException e) {
             System.out.println("Report could not be saved: " + e.getMessage());
             ActivityLogger.warning(e.getMessage());
         }
+    }
+
+    // Joins the items of a list into one line, e.g. "Ladder, Catch Net"
+    private static <T> String joinText(List<T> items, String separator) {
+        String text = "";
+        for (T item : items) {
+            text += (text.isEmpty() ? "" : separator) + item;
+        }
+        return text;
     }
 
     private static String shorten(String text, int max) {
