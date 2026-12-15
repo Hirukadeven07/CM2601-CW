@@ -13,6 +13,10 @@ javac -d out -sourcepath src src/com/wildliferescue/Main.java
 java -cp out com.wildliferescue.Main
 ```
 
+## Tests
+
+JUnit 5 unit tests are in `test/`. Run the `All Tests` configuration in IntelliJ IDEA.
+
 ## Files
 
 - `data/teams.csv` - rescue teams
