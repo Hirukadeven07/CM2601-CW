@@ -2,6 +2,7 @@ package com.wildliferescue.service;
 
 import com.wildliferescue.exception.DataFileException;
 import com.wildliferescue.exception.InvalidTeamException;
+import com.wildliferescue.filehandling.ActivityLogger;
 import com.wildliferescue.filehandling.TeamFileManager;
 import com.wildliferescue.model.RescueIncident;
 import com.wildliferescue.model.RescueTeam;
@@ -34,6 +35,8 @@ public class TeamManager {
             }
         }
         problems.addAll(0, fileManager.getLoadErrors());
+        ActivityLogger.info("Loaded " + teams.size() + " team(s)");
+        problems.forEach(p -> ActivityLogger.warning("Skipped team row: " + p));
         return problems;
     }
 
@@ -79,8 +82,10 @@ public class TeamManager {
 
     public void setTeamAvailability(String teamId, boolean available)
             throws InvalidTeamException, DataFileException {
-        findById(teamId).setAvailability(available);
+        RescueTeam team = findById(teamId);
+        team.setAvailability(available);
         saveTeams();
+        ActivityLogger.info("Team " + team.getTeamId() + " is now " + team.getStatus());
     }
 
     public synchronized String generateTeamId() {

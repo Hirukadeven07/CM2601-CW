@@ -5,6 +5,7 @@ import com.wildliferescue.exception.DuplicateIncidentException;
 import com.wildliferescue.exception.IncidentNotFoundException;
 import com.wildliferescue.exception.InvalidStatusException;
 import com.wildliferescue.exception.RescueException;
+import com.wildliferescue.filehandling.ActivityLogger;
 import com.wildliferescue.filehandling.IncidentFileManager;
 import com.wildliferescue.model.IncidentStatus;
 import com.wildliferescue.model.RescueIncident;
@@ -64,6 +65,8 @@ public class IncidentManager {
         }
         problems.addAll(0, fileManager.getLoadErrors());
         rebuildPendingQueue();
+        ActivityLogger.info("Loaded " + incidents.size() + " incident(s)");
+        problems.forEach(p -> ActivityLogger.warning("Skipped incident row: " + p));
         return problems;
     }
 
@@ -92,6 +95,8 @@ public class IncidentManager {
         priorityCalculator.assess(incident);
         addIncident(incident);
         saveIncidents();
+        ActivityLogger.info("Incident " + incident.getIncidentId() + " reported - " + incident.getPriorityLevel()
+                + " (score " + incident.getPriorityScore() + ")");
         return incident.getIncidentId();
     }
 
@@ -112,6 +117,7 @@ public class IncidentManager {
         team.assignIncident(incident);
         pendingQueue.remove(incident);
         saveIncidents();
+        ActivityLogger.info("Team " + team.getTeamId() + " assigned to " + incident.getIncidentId());
     }
 
     public void updateStatus(String incidentId, IncidentStatus newStatus) throws RescueException {
@@ -127,6 +133,7 @@ public class IncidentManager {
             }
         }
         saveIncidents();
+        ActivityLogger.info("Incident " + incident.getIncidentId() + " status changed to " + newStatus);
     }
 
     // Highest priority first
@@ -148,6 +155,8 @@ public class IncidentManager {
         for (RescueIncident incident : toAssess) {
             tasks.add(() -> {
                 priorityCalculator.assess(incident);
+                ActivityLogger.info("Priority of " + incident.getIncidentId() + " recalculated - "
+                        + incident.getPriorityLevel() + " (score " + incident.getPriorityScore() + ")");
                 return String.format("[%s] %s -> %s (%d)", Thread.currentThread().getName(),
                         incident.getIncidentId(), incident.getPriorityLevel().getLabel(), incident.getPriorityScore());
             });
@@ -182,10 +191,12 @@ public class IncidentManager {
             RescueIncident incident = fileManager.parseIncomingReport(line, this::generateIncidentId);
             priorityCalculator.assess(incident);
             addIncident(incident);
+            ActivityLogger.info("Batch row " + rowNumber + " accepted as " + incident.getIncidentId());
             return String.format("[%s] Row %d accepted as %s - %s %s, %s priority", thread, rowNumber,
                     incident.getIncidentId(), incident.getAnimal().getCondition().getLabel().toLowerCase(),
                     incident.getAnimal().getSpecies(), incident.getPriorityLevel().getLabel());
         } catch (RescueException e) {
+            ActivityLogger.warning("Batch row " + rowNumber + " rejected - " + e.getMessage());
             return String.format("[%s] Row %d rejected - %s", thread, rowNumber, e.getMessage());
         }
     }
@@ -241,10 +252,13 @@ public class IncidentManager {
 
     public String saveReport(String report) throws DataFileException {
         String fileName = "rescue_report_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".txt";
-        return fileManager.saveReport(report, fileName);
+        String path = fileManager.saveReport(report, fileName);
+        ActivityLogger.info("Report saved to " + path);
+        return path;
     }
 
     public void shutdown() {
+        ActivityLogger.info("System closed");
         executor.shutdown();
         try {
             if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
