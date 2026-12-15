@@ -13,7 +13,6 @@ import com.wildliferescue.model.Zone;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
-import java.util.function.Supplier;
 
 public class IncidentFileManager extends FileManager<RescueIncident> {
 
@@ -44,25 +43,31 @@ public class IncidentFileManager extends FileManager<RescueIncident> {
         return incident;
     }
 
-    // Incoming reports have no ID, priority or status yet
-    public RescueIncident parseIncomingReport(String line, Supplier<String> idSupplier) throws RescueException {
+    // Incoming reports have no ID yet, so the row is checked before an ID is given out
+    public String[] checkIncomingReport(String line) throws RescueException {
         String[] p = splitRow(line, 13);
-        AnimalCategory type = AnimalCategory.fromString(p[0]);
-        AnimalCondition condition = AnimalCondition.fromString(p[3]);
-        boolean trait = parseYesNo(p[2], "animalTrait");
-        int risk = parseInt(p[6], "environmentalRisk");
-        int count = parseInt(p[7], "numberOfAnimals");
-        boolean danger = parseYesNo(p[8], "immediateDanger");
-        Reporter reporter = new Reporter(p[10], p[11], p[12]);
-        // Checked here so an ID is only used for a valid report
+        AnimalCategory.fromString(p[0]);
+        parseYesNo(p[2], "animalTrait");
+        AnimalCondition.fromString(p[3]);
         if (p[4].isEmpty()) {
             throw new MissingLocationException("Location is missing.");
         }
-        Zone zone = Zone.fromString(p[5]);
+        Zone.fromString(p[5]);
+        int risk = parseInt(p[6], "environmentalRisk");
+        int count = parseInt(p[7], "numberOfAnimals");
         if (risk < 1 || risk > 5 || count < 1) {
             throw new InvalidCsvDataException("Risk must be 1-5 and number of animals at least 1.");
         }
-        return new RescueIncident(idSupplier.get(), type, p[1], trait, condition, p[4], zone, risk, count, danger,
-                p[9], reporter);
+        parseYesNo(p[8], "immediateDanger");
+        new Reporter(p[10], p[11], p[12]);
+        return p;
+    }
+
+    // Builds the incident from a row that already passed checkIncomingReport
+    public RescueIncident createIncomingIncident(String[] p, String incidentId) throws RescueException {
+        Reporter reporter = new Reporter(p[10], p[11], p[12]);
+        return new RescueIncident(incidentId, AnimalCategory.fromString(p[0]), p[1], parseYesNo(p[2], "animalTrait"),
+                AnimalCondition.fromString(p[3]), p[4], Zone.fromString(p[5]), parseInt(p[6], "environmentalRisk"),
+                parseInt(p[7], "numberOfAnimals"), parseYesNo(p[8], "immediateDanger"), p[9], reporter);
     }
 }
