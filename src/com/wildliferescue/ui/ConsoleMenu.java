@@ -177,13 +177,18 @@ public class ConsoleMenu {
         AnimalCategory type = readAnimalType();
         String species = input.readText("Species / description (e.g. pigeon): ");
         boolean trait = input.readYesNo(traitQuestion(type));
-        AnimalCondition condition = input.readChoice("Condition:", AnimalCondition.values());
+        AnimalCondition[] conditions = AnimalCondition.values();
+        AnimalCondition condition = conditions[input.readChoice("Condition:", conditions)];
         String location = input.readText("Approximate location: ");
-        Zone zone = input.readChoice("Zone of the city:", Zone.values());
+        Zone[] zones = Zone.values();
+        Zone zone = zones[input.readChoice("Zone of the city:", zones)];
         int risk = input.readInt("Environmental risk 1-5 (1 = quiet garden, 5 = busy road / rooftop / water): ", 1, 5);
         int count = input.readInt("Number of animals involved: ", 1, 100);
         boolean danger = input.readYesNo("Is the animal in immediate danger?");
-        List<String> equipment = input.readMultipleChoice("Special requirements:", Equipment.TYPES, true);
+        List<String> equipment = new ArrayList<>();
+        for (int index : input.readMultipleChoice("Special requirements:", Equipment.TYPES, true)) {
+            equipment.add(Equipment.TYPES[index]);
+        }
 
         System.out.println("Reporter contact details");
         String name = input.readText("  Name: ");
@@ -193,7 +198,7 @@ public class ConsoleMenu {
         try {
             Reporter reporter = new Reporter(name, phone, email);
             RescueIncident incident = new RescueIncident(incidentManager.generateIncidentId(), type, species, trait,
-                    condition, location, zone, risk, count, danger, joinText(equipment, ";"), reporter);
+                    condition, location, zone, risk, count, danger, joinText(equipment.toArray(), ";"), reporter);
             String id = incidentManager.reportIncident(incident);
             System.out.printf("%nIncident %s recorded. Priority: %s (score %d)%n",
                     id, incident.getPriorityLevel(), incident.getPriorityScore());
@@ -379,7 +384,7 @@ public class ConsoleMenu {
         System.out.println("Current status: " + incident.getStatus());
         IncidentStatus[] options = {IncidentStatus.IN_PROGRESS, IncidentStatus.RESCUED, IncidentStatus.CLOSED};
         while (true) {
-            IncidentStatus newStatus = input.readChoice("New status:", options);
+            IncidentStatus newStatus = options[input.readChoice("New status:", options)];
             try {
                 incidentManager.updateStatus(incident.getIncidentId(), newStatus);
                 teamManager.saveTeams();
@@ -400,11 +405,21 @@ public class ConsoleMenu {
         System.out.println("REGISTER RESCUE TEAM");
         String teamId = teamManager.generateTeamId();
         System.out.println("New team ID: " + teamId);
-        Zone zone = input.readChoice("Base zone:", Zone.values());
-        List<AnimalCategory> categories = input.readMultipleChoice("Animal categories handled:",
-                AnimalCategory.values(), false);
-        List<String> skills = input.readMultipleChoice("Rescue skills:", RescueTeam.SKILL_OPTIONS, false);
-        List<String> equipment = input.readMultipleChoice("Available equipment:", Equipment.TYPES, true);
+        Zone[] zones = Zone.values();
+        Zone zone = zones[input.readChoice("Base zone:", zones)];
+        AnimalCategory[] allCategories = AnimalCategory.values();
+        List<AnimalCategory> categories = new ArrayList<>();
+        for (int index : input.readMultipleChoice("Animal categories handled:", allCategories, false)) {
+            categories.add(allCategories[index]);
+        }
+        List<String> skills = new ArrayList<>();
+        for (int index : input.readMultipleChoice("Rescue skills:", RescueTeam.SKILL_OPTIONS, false)) {
+            skills.add(RescueTeam.SKILL_OPTIONS[index]);
+        }
+        List<String> equipment = new ArrayList<>();
+        for (int index : input.readMultipleChoice("Available equipment:", Equipment.TYPES, true)) {
+            equipment.add(Equipment.TYPES[index]);
+        }
         int max = input.readInt("Maximum simultaneous incidents (1-" + RescueTeam.MAX_CAPACITY + "): ",
                 1, RescueTeam.MAX_CAPACITY);
         int memberCount = input.readInt("Number of team members (1-10): ", 1, 10);
@@ -446,11 +461,11 @@ public class ConsoleMenu {
             for (RescueIncident incident : team.getActiveIncidents()) {
                 active.add(incident.getIncidentId());
             }
-            System.out.println("  Members   : " + joinText(team.getMembers(), ", "));
-            System.out.println("  Skills    : " + joinText(team.getSkills(), ", "));
+            System.out.println("  Members   : " + joinText(team.getMembers().toArray(), ", "));
+            System.out.println("  Skills    : " + joinText(team.getSkills().toArray(), ", "));
             System.out.println("  Equipment : " + (team.getEquipment().isEmpty() ? "None"
-                    : joinText(team.getEquipment(), ", ")));
-            System.out.println("  Incidents : " + (active.isEmpty() ? "None" : joinText(active, ", ")));
+                    : joinText(team.getEquipment().toArray(), ", ")));
+            System.out.println("  Incidents : " + (active.isEmpty() ? "None" : joinText(active.toArray(), ", ")));
         }
     }
 
@@ -465,9 +480,9 @@ public class ConsoleMenu {
                     t.getBaseZone(),
                     t.getStatus(),
                     t.getCurrentWorkload() + "/" + t.getMaxSimultaneousIncidents(),
-                    joinText(t.getAnimalCategories(), ", "),
+                    joinText(t.getAnimalCategories().toArray(), ", "),
                     t.getMembers().size(),
-                    shorten(joinText(t.getEquipment(), ", "), 36));
+                    shorten(joinText(t.getEquipment().toArray(), ", "), 36));
         }
     }
 
@@ -546,7 +561,7 @@ public class ConsoleMenu {
                 }
                 System.out.printf("%-9s %-9s %-24s -> %s%n", incident.getIncidentId(), incident.getPriorityLevel(),
                         shorten(incident.getAnimal().getSpecies(), 24),
-                        teamIds.isEmpty() ? "no suitable team (stays pending)" : joinText(teamIds, ", "));
+                        teamIds.isEmpty() ? "no suitable team (stays pending)" : joinText(teamIds.toArray(), ", "));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -600,9 +615,9 @@ public class ConsoleMenu {
     }
 
     // Joins the items of a list into one line, e.g. "Ladder, Catch Net"
-    private static <T> String joinText(List<T> items, String separator) {
+    private static String joinText(Object[] items, String separator) {
         String text = "";
-        for (T item : items) {
+        for (Object item : items) {
             text += (text.isEmpty() ? "" : separator) + item;
         }
         return text;
